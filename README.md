@@ -46,7 +46,7 @@ Without a video model, very loud bangs are shown as "possible" crashes, explosio
 Open the settings with `open -e .env` (made by `setup.sh`) and pick one. Never put a key anywhere else.
 
 * **Gemini**: put your key after `GEMINI_API_KEY=`. An hour of footage should cost about $0.70 with `gemini-3.5-flash-lite` (an estimate from the price list, not a measurement). `MAX_USD_PER_HOUR` stops it at a limit you choose. On the free plan Google may use your clips to improve its products.
-* **Ollama**: install it and run `ollama pull qwen3-vl:4b`. Free and private, but slower, and it sees 16 still pictures per clip instead of the video.
+* **Ollama**: free and private, but slower, and it sees 16 still pictures per clip instead of the video. Open "Recordings" and press "Set up the free video model", or run `uv run gsearch model`. On a Mac with Homebrew this installs or updates Ollama, downloads `qwen3.5:4b` (a few GB) and shows it a test picture. Recordings that were read before get a button "Let the video model watch it".
 
 Then run `gsearch add` on the same file again. Only the missing steps are done.
 
