@@ -20,3 +20,5 @@ Real footage and testing changed these points. Everything else follows the desig
 | Recordings in HDR are not supported | They are converted | The PS5 records in HDR by default |
 | A local model gets 16 pictures | It gets 4 sheets with 4 pictures each | Every image costs it about 1,000 tokens, however small it is |
 | The project ends with the clip | It also writes a YouTube post and uploads it after a yes | Asked for on 31 December |
+| A red star means the police lost you | A red outline means it too | Seen for three and a half minutes in an own recording. It was first taken for a newly reported crime |
+| | No "escaped the police" when only the outline was lit | The police never knew who it was, so nobody was after you |
