@@ -11,14 +11,17 @@ first = [144.0, 21.3]     # centre of the rightmost star, inside the box; stars 
 pitch = 24.0              # distance between two stars
 min_match = 0.66          # real lit stars score 0.76 or more, everything else 0.58 or less
 min_match_hollow = 0.58   # real hollow stars score 0.68 or more, everything else 0.42 or less
-min_match_red = 0.68      # real red stars score 0.74 or more
+min_match_red = 0.72      # real red stars score 0.8 or more; a dark star on a red wall 0.74 or less, and only for a moment
+min_match_outline = 0.60  # red outlined stars score 0.75 or more, everything else 0.57 or less
 grey_to = 112             # up to this brightness a star is grey
 white_from = 152          # from this brightness it is white; in between, the rest of the recording decides
 # white = the police see you; grey = on their way, or looking for you (then it blinks);
-# red = they lost you but still know you; hollow = a crime was reported, nobody knows by whom
+# red, or only a red outline = nobody is after you, but the area is still hot;
+# hollow = a crime was reported, nobody knows by whom
 
 [rules]
 steady = 3                # this many checks in a row must agree
+blink = 1.2               # stars gone for less than this only blink
 come_back = 20.0          # stars that vanish and return within this many seconds never ended
 chase_min = 10.0          # solid white stars for this long = a police chase
 chase_join = 15.0         # hiding for less than this is still the same chase
