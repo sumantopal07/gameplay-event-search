@@ -52,7 +52,9 @@ uv run gsearch post save 1 --to ~/Desktop   # clip, thumbnail and text as files,
 uv run gsearch post upload 1         # uploads it after you say yes. Private, unless you choose otherwise
 ```
 
-The video model writes the words and picks the picture. Read them before you post: a small model often misses the joke. Without a model you get plain words from simple rules.
+Or use the page: `uv run gsearch web`, then "Post to YouTube". There you change the title and the text, choose another thumbnail, and press Upload. Every search result also has a "Make a post" button.
+
+The video model writes the words and picks the picture. Read them before you post: a small model often misses the joke. Without a model you get plain words from simple rules, and the suggestions come from stars and sounds alone, so funny moments are easily missed. Choose those yourself.
 
 To upload from here, connect your channel once:
 
@@ -93,7 +95,7 @@ flowchart LR
   C -->|no| N[No match, and the closest]
 ```
 
-* **Stars** tell most of the story. White: the police see you. Grey: they are on their way, or looking for you. Red: they lost you but still know you, which is what "lost the cops" means here. Hollow: a crime was reported, nobody knows by whom.
+* **Stars** tell most of the story. White: the police see you. Grey: they are on their way, or looking for you. Red, or only a red outline: they lost you, but the area is still hot, which is what "lost the cops" means here. White outline: a crime was reported, nobody knows by whom.
 * **Looks** adapt by themselves: one a second while nothing is there, five a second when something appears, going back to where it began, so the first moment is exact. Neighbouring looks outvote a single misreading.
 * **Where to look closely** is decided by many small signs together: deep thuds (a real crash makes one even when sirens and music cover everything else), bangs, gunfire, the game's own notes, a police chase, and what the quick look noticed. Signs count half while the player stands or walks, and the sounds of menus and of the big words don't count.
 * **Order** is checked exactly: "right after" means within 20 seconds, "then" within 3 minutes, never across two recordings or across a hole in one.
@@ -111,6 +113,8 @@ Measured on 30 and 31 December 2026.
 | Test | Result |
 |---|---|
 | Star reader on 4,092 real star rows, many collected while building it | 4,091 right |
+| Two and a half hours of the author's own PS5 recordings, one look every 3 to 9 seconds (2,070 looks) | stars only seen where there were stars |
+| A red outlined star, 951 looks in a row on changing backgrounds | 944 right |
 | 2,064 of them made brighter, darker, blurred, compressed, shifted or resized (15 ways) | at least 98.5% right each time |
 | Ten and a half minutes of real play: two chases that end in Busted, an escape by boat, a Wasted | 16 of 16 events found, one false start at a cut in the footage |
 | The real Busted, Wasted and Failed letters on 50 real pictures, in two brightnesses | 300 of 300 read, none seen on normal pictures |
