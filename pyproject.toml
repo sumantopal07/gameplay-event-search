@@ -1,0 +1,55 @@
+[project]
+name = "gameplay-event-search"
+version = "0.1.0"
+description = "Type what happened in a GTA 6 recording and get the clip, or \"no match\"."
+readme = "README.md"
+requires-python = ">=3.12,<3.15"
+dependencies = [
+  "fastapi>=0.115",
+  "google-genai>=2.0",
+  "httpx>=0.27",
+  "imageio-ffmpeg>=0.6",
+  "numpy>=2.0",
+  "onnxruntime>=1.20",
+  "opencv-python-headless>=4.10",
+  # Postgres itself. Its Mac version needs macOS 15 (Darwin 24); on an older one set DATABASE_URL in .env.
+  "pgembed>=0.2,<0.3; sys_platform != 'darwin' or platform_release >= '24'",
+  "pgvector>=0.4",
+  "pillow>=10.1",
+  "psycopg[binary]>=3.2",
+  "pydantic>=2.8",
+  "rapidfuzz>=3.9",
+  "rapidocr>=3.10,<4",
+  "safetensors>=0.4",
+  "sherpa-onnx>=2.0",
+  "tokenizers>=0.20",
+  "uvicorn>=0.30",
+]
+
+[project.scripts]
+gsearch = "gameplay_search.cli:main"
+
+[dependency-groups]
+dev = ["pytest>=8", "ruff>=0.6"]
+
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/gameplay_search"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+markers = ["slow: draws and indexes a whole test recording (about two minutes)"]
+
+[tool.ruff]
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B"]
+ignore = ["E501", "B905"]                       # long sentences in questions to the model; zip() without strict
+
+[tool.ruff.lint.per-file-ignores]
+"src/gameplay_search/web.py" = ["B008"]         # Depends() in arguments is how FastAPI works
