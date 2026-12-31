@@ -13,7 +13,7 @@
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--land); color: var(--ink); font: 400 17px/1.5 Overpass, "Helvetica Neue", Arial, sans-serif; }
-button, input, textarea { font: inherit; color: inherit; }
+button, input, textarea, select { font: inherit; color: inherit; }
 a { color: var(--route); }
 :focus-visible { outline: 3px solid var(--route); outline-offset: 3px; }
 .wrap { max-width: 1080px; margin: 0 auto; padding: 0 24px; }
@@ -95,8 +95,38 @@ h1 { font-size: 30px; line-height: 1.2; margin: 14px 0 6px; font-weight: 700; }
 .done .t { min-width: 62px; font-variant-numeric: tabular-nums; }
 .done button { background: none; border: 0; color: var(--route); text-decoration: underline; cursor: pointer; padding: 0; }
 .done li button:last-child { margin-left: auto; color: var(--stop); }
+
+/* posts for YouTube */
+.acts .go { background: var(--sign); border-color: var(--sign); color: #fff; font-weight: 700; }
+.acts .go:hover { background: var(--sign-deep); border-color: var(--sign-deep); }
+.acts .go[disabled] { background: var(--road); border-color: var(--road); color: var(--soft); cursor: default; }
+.channel { margin: 20px 0 0; padding: 14px 0 12px; border-block: 2px solid var(--road); }
+.channel summary { cursor: pointer; font-weight: 600; }
+.channel ol { margin: 10px 0 0; padding-left: 22px; max-width: 72ch; }
+.channel li { margin-bottom: 4px; }
+.channel .addfile { margin-bottom: 0; }
+.post { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 6fr); gap: 14px 32px; padding: 30px 0 28px; border-bottom: 2px solid var(--road); }
+.post video { width: 100%; aspect-ratio: 16 / 9; background: #0f201c; border-radius: 6px; display: block; }
+.post .when { margin: 6px 0 12px; }
+.post fieldset { border: 0; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.post legend, .post label.of { font-weight: 600; padding: 0; margin-bottom: 4px; display: block; }
+.thumb { position: relative; cursor: pointer; }
+.thumb input { position: absolute; opacity: 0; }
+.thumb img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 6px; background: var(--road); outline: 3px solid transparent; outline-offset: 2px; }
+.thumb input:checked + img { outline-color: var(--sign); }
+.thumb input:focus-visible + img { outline-color: var(--route); }
+.post .field { margin-bottom: 14px; }
+.post .field input, .post .field textarea, .post .field select { width: 100%; border: 2px solid var(--road); border-radius: 8px; background: var(--paper); padding: 9px 12px 6px; }
+.post .title { font-weight: 700; font-size: 19px; }
+.post textarea { resize: vertical; line-height: 1.4; display: block; }
+.ideas { list-style: none; margin: 6px 0 0; padding: 0; }
+.post .now { margin-top: 10px; }
+.ideas button, .link { background: none; border: 0; padding: 2px 0; color: var(--route); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; text-align: left; }
+.post.online { grid-template-columns: minmax(0, 2fr) minmax(0, 11fr); align-items: center; }
+.post.online img { width: 100%; border-radius: 6px; display: block; }
+.post.online h2 { margin: 0; font-size: 19px; overflow-wrap: anywhere; }
 @media (max-width: 760px) {
-  .hit, .desk, .none { grid-template-columns: minmax(0, 1fr); }
+  .hit, .desk, .none, .post { grid-template-columns: minmax(0, 1fr); }
   .sign-in { grid-template-columns: 1fr; padding: 16px 16px 18px; }
   .sign button { justify-self: start; margin-top: 10px; }
   header { flex-wrap: wrap; gap: 6px 22px; } header .status { margin-left: 0; flex-basis: 100%; }
@@ -109,6 +139,7 @@ h1 { font-size: 30px; line-height: 1.2; margin: 14px 0 6px; font-weight: 700; }
   <header>
     <a href="#/" data-page="find">Find a moment</a>
     <a href="#/recordings" data-page="recordings">Recordings</a>
+    <a href="#/posts" data-page="posts">Post to YouTube</a>
     <span class="status" id="status" role="status"></span>
   </header>
   <main id="view"></main>
@@ -203,7 +234,7 @@ function hit(a, r, i) {
   el.innerHTML = `<div><video controls preload="${i > 0 ? "none" : "metadata"}" poster="/still/${r.recording}/${r.steps[0].start.toFixed(1)}.jpg" src="${url}?preview=true"></video><p class="note cutting">${i > 0 ? "" : "Cutting the clip"}</p></div>
     <div>${i < 0 ? `<span class="state">The closest there is</span>` : state}<h2>${safe(r.title)}</h2><p class="when">${clock(r.start)} to ${clock(r.end)}</p>
     <ol class="route">${steps}</ol><p class="note why">${safe(r.why)}</p>
-    <div class="acts">${i < 0 ? "" : '<button class="yes" aria-pressed="false">Right</button><button class="no" aria-pressed="false">Wrong</button>'}<a href="${url}" download>Save clip</a></div></div>
+    <div class="acts">${i < 0 ? "" : '<button class="yes" aria-pressed="false">Right</button><button class="no" aria-pressed="false">Wrong</button>'}<a href="${url}" download>Save clip</a><button class="make">Make a post</button></div></div>
     <div class="strip"></div>`;
   strip($(".strip", el), r.recording, r.start, r.end).catch(() => {});
   $("video", el).addEventListener("play", e => { if (e.target.readyState === 0) $(".cutting", el).textContent = "Cutting the clip"; });
@@ -212,6 +243,10 @@ function hit(a, r, i) {
   el.addEventListener("click", async e => {
     const video = $("video", el);
     if (e.target.matches(".jump")) { video.currentTime = Math.max(0, +e.target.dataset.t - 1); video.play(); }
+    if (e.target.matches(".make")) {
+      try { await ask("/api/posts", { recording: r.recording, start: r.start, end: r.end }); refresh(); $(".why", el).innerHTML = 'Writing it. You will find it under <a href="#/posts">Post to YouTube</a>.'; }
+      catch (bad) { $(".why", el).textContent = bad.message; }
+    }
     if (e.target.matches(".yes, .no")) {
       const right = e.target.matches(".yes");
       try {
@@ -292,15 +327,126 @@ async function pageLabel(id) {
   draw();
 }
 
+// ---- posts for YouTube ----
+const cards = new Map();
+const who = { private: "Only you", unlisted: "Anyone with the link", public: "Everyone" };
+let channel = null;
+
+function pagePosts() {
+  cards.clear();
+  view.innerHTML = `<h1>Post to YouTube</h1><p class="note">The words come from ${world.model ? `the video model (${safe(world.model)}). It can miss the joke, so read them and make them yours` : "simple rules, because no video model is set up. Make them yours"}. Nothing goes online before you press Upload.</p>
+    <div class="acts"><button class="go suggest">Find clips worth posting</button></div>
+    <div class="channel"></div><div id="said"></div><div id="posts"></div>`;
+  $(".suggest").onclick = async () => { try { await ask("/api/posts/suggest", null); refresh(); } catch (bad) { tell(bad.message); } };
+  drawPosts();
+}
+const tell = text => { const at = $("#said"); if (at) at.innerHTML = text ? `<p class="warn">${safe(text)}</p>` : ""; };
+
+function drawChannel(d) {
+  const at = $(".channel"), busy = world.online && world.online.file === "YouTube";
+  if (at.dataset.is === JSON.stringify([d.channel, busy])) return;
+  at.dataset.is = JSON.stringify([d.channel, busy]);
+  if (d.channel) {
+    at.innerHTML = `Connected to <b>${safe(d.channel.title)}</b> (${safe(d.channel.handle)}). <button class="link">Disconnect</button>`;
+    $("button", at).onclick = async () => { await ask("/api/youtube", undefined, "DELETE"); drawPosts(); };
+    return;
+  }
+  at.innerHTML = busy ? "Waiting for your yes in the browser. Choose the account of your channel there." : `<details ${d.can_connect ? "open" : ""}><summary>Connect your channel once, to upload from here</summary><ol>
+    <li>Open <a href="https://console.cloud.google.com/auth/overview/personal" target="_blank" rel="noreferrer">Google’s setup page for personal use</a> with the account of your channel. Choose “Desktop app” and download the JSON file.</li>
+    <li>In the same project, turn on the <a href="https://console.cloud.google.com/apis/library/youtube.googleapis.com" target="_blank" rel="noreferrer">YouTube Data API v3</a>.</li>
+    <li>${d.can_connect ? "The file is here already. Press Connect and say yes in the browser." : "Tell where the file is and press Connect. Then say yes in the browser."}</li></ol>
+    <form class="addfile"><input aria-label="Where the JSON file is" placeholder="/Users/you/Downloads/client_secret.json" autocomplete="off"><button>Connect</button></form>
+    <p class="note">Or save clip, thumbnail and text below and upload them yourself in YouTube Studio.</p></details>`;
+  const form = $("form", at);
+  if (form) form.onsubmit = async e => { e.preventDefault(); try { await ask("/api/youtube/connect", { path: $("input", form).value }); tell(""); await refresh(); drawPosts(); } catch (bad) { tell(bad.message); } };
+}
+
+async function drawPosts() {
+  const d = await ask("/api/posts"), at = $("#posts");
+  if (!at) return;
+  channel = d.channel;
+  drawChannel(d);
+  const seen = new Set();
+  for (const p of d.posts) {
+    const id = String(p.id), look = `${p.state}|${p.written_by}|${p.created_at}|${p.note}|${channel ? channel.handle : ""}`, old = cards.get(id);
+    seen.add(id);
+    if (old && old.dataset.look === look) { at.append(old); continue; }  // what somebody is typing stays
+    const el = p.state === "uploaded" ? online(p) : card(p);
+    el.dataset.look = look;
+    if (old) old.replaceWith(el);
+    at.append(el);
+    cards.set(id, el);
+  }
+  for (const [id, el] of cards) if (!seen.has(id)) { el.remove(); cards.delete(id); }
+  $(".empty")?.remove();
+  if (!d.posts.length) at.insertAdjacentHTML("beforeend", `<p class="plan empty">No posts yet. Let the program find some, or search for a moment and press “Make a post” there.</p>`);
+}
+
+function online(p) {
+  const el = document.createElement("article");
+  el.className = "post online";
+  el.innerHTML = `<img alt="" src="/thumbnail/${p.recording_id}/${p.thumbnail}.jpg"><div><span class="state confirmed">On YouTube</span><h2>${safe(p.title)}</h2>
+    <p class="when">Uploaded as: ${safe(who[p.privacy].toLowerCase())}. <a href="https://youtu.be/${safe(p.video_id)}" target="_blank" rel="noreferrer">Watch it</a> or <a href="https://studio.youtube.com/video/${safe(p.video_id)}/edit" target="_blank" rel="noreferrer">change it in YouTube Studio</a>.</p>${p.note ? `<p class="warn">${safe(p.note)}</p>` : ""}</div>`;
+  return el;
+}
+
+function card(p) {
+  const el = document.createElement("article"), clip = `/clip/${p.recording_id}/${p.starts}-${p.ends}.mp4`, busy = p.state === "uploading";
+  const picture = t => `/thumbnail/${p.recording_id}/${t}.jpg`;
+  const thumb = (t, on) => `<label class="thumb"><input type="radio" name="thumb${p.id}" value="${t}" ${on ? "checked" : ""}><img alt="Picture at ${clock(t - p.starts)} of the clip" loading="lazy" src="${picture(t)}"></label>`;
+  const times = [...new Set([p.thumbnail, ...p.pictures])];
+  const file = p.title.split(" | ")[0].toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "clip";
+  el.className = "post";
+  el.innerHTML = `<div><video controls preload="none" poster="${picture(p.thumbnail)}" src="${clip}?preview=true"></video>
+      <p class="when">${clock(p.starts)} to ${clock(p.ends)} of ${safe(p.recording_title)}, ${Math.round(p.ends - p.starts)} s</p>
+      <fieldset><legend>Thumbnail</legend>${times.map(t => thumb(t, t === p.thumbnail)).join("")}</fieldset>
+      <button class="link now">Use the picture that the video shows now</button></div>
+    <div><div class="field"><label class="of" for="t${p.id}">Title</label><input class="title" id="t${p.id}" maxlength="100" value="${safe(p.title)}"><ul class="ideas">${p.ideas.filter(t => t !== p.title).map(t => `<li><button>${safe(t)}</button></li>`).join("")}</ul></div>
+      <div class="field"><label class="of" for="d${p.id}">Description</label><textarea class="text" id="d${p.id}" rows="7">${safe(p.description)}</textarea></div>
+      <div class="field"><label class="of" for="g${p.id}">Tags</label><input class="tags" id="g${p.id}" value="${safe(p.tags.join(", "))}"></div>
+      <div class="field"><label class="of" for="w${p.id}">Who can see it</label><select class="who" id="w${p.id}">${Object.entries(who).map(([k, v]) => `<option value="${k}" ${k === p.privacy ? "selected" : ""}>${v}</option>`).join("")}</select></div>
+      ${p.missing ? '<p class="warn">The recording is no longer where it was. Add it again from its new place.</p>' : ""}
+      <div class="acts"><button class="go up" ${!channel || busy || p.missing ? "disabled" : ""}>${busy ? "Uploading" : `Upload to ${safe(channel ? channel.handle || channel.title : "YouTube")}`}</button>
+      <a href="${clip}" download="${file}.mp4">Save clip</a><a class="pic" href="${picture(p.thumbnail)}" download="${file}.jpg">Save thumbnail</a><button class="drop">Drop it</button></div>
+      <p class="note say">${channel ? "" : "Connect your channel to upload from here."}</p>${p.note ? `<p class="warn">${safe(p.note)}</p>` : ""}</div>`;
+  const now = () => ({ title: $(".title", el).value, description: $(".text", el).value, tags: $(".tags", el).value.split(",").map(t => t.trim()).filter(Boolean), thumbnail: +$(".thumb input:checked", el).value, privacy: $(".who", el).value });
+  const say = text => $(".say", el).textContent = text;
+  const save = async () => { try { await ask(`/api/posts/${p.id}`, now(), "PUT"); say("Saved."); } catch (bad) { say(bad.message); } };
+  el.addEventListener("change", e => {
+    if (e.target.matches(".thumb input")) { $("video", el).poster = $(".pic", el).href = picture(e.target.value); }
+    save();
+  });
+  el.addEventListener("click", async e => {
+    if (e.target.closest(".ideas button")) { const b = e.target, t = $(".title", el), last = t.value; t.value = b.textContent; b.textContent = last; save(); }
+    if (e.target.matches(".now")) {
+      const t = +(p.starts + $("video", el).currentTime).toFixed(2);
+      if (!$(`.thumb input[value="${t}"]`, el)) $("fieldset", el).insertAdjacentHTML("beforeend", thumb(t, false));
+      $(`.thumb input[value="${t}"]`, el).click();
+    }
+    if (e.target.matches(".drop")) { await ask(`/api/posts/${p.id}`, undefined, "DELETE"); drawPosts(); }
+    if (e.target.matches(".up")) {
+      e.target.disabled = true;
+      try { await ask(`/api/posts/${p.id}/upload`, now()); say("Cutting the clip"); refresh(); }
+      catch (bad) { say(bad.message); e.target.disabled = false; }
+    }
+  });
+  return el;
+}
+
 // ---- keeping the page up to date ----
 async function refresh() {
   clearTimeout(watching);
   try {
-    const before = world.recordings.map(r => r.id + ":" + r.events).join();
+    const before = world.recordings.map(r => r.id + ":" + r.events).join(), was = world.work || world.online;
     world = await ask("/api/state");
-    const w = world.work;
+    const w = world.work || world.online;
     $("#status").textContent = w ? `${w.file}: ${w.step}` : world.model_trouble || (world.model ? `Video model: ${world.model}` : "No video model: only what the screen and the sound show");
     if (before !== world.recordings.map(r => r.id + ":" + r.events).join() || world.error) drawRows();
+    if ($("#posts")) {
+      if (was || w) await drawPosts();
+      if (was && !w) tell(world.error || world.online_error);
+      if (world.online) for (const el of cards.values()) if ($(".up[disabled]", el)?.textContent === "Uploading") $(".say", el).textContent = world.online.step;
+    }
     if (w) watching = setTimeout(refresh, 1500);
   } catch { $("#status").textContent = "The program is not running. Start it again with: gsearch web"; watching = setTimeout(refresh, 4000); }
 }
@@ -309,6 +455,7 @@ async function go() {
   const [page = "", id] = location.hash.replace(/^#\//, "").split("/");
   for (const a of document.querySelectorAll("header a")) a.dataset.page === (page || "find") ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current");
   if (page === "recordings") pageRecordings();
+  else if (page === "posts") pagePosts();
   else if (page === "label") await pageLabel(id).catch(bad => view.innerHTML = `<p class="warn">${safe(bad.message)}</p>`);
   else pageFind();
 }
