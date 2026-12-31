@@ -1,0 +1,319 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gameplay search</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%230a6847'/><rect x='2.5' y='2.5' width='27' height='27' rx='4' fill='none' stroke='white' stroke-width='2'/><path d='M16 7l2.7 5.8 6.3.7-4.7 4.2 1.3 6.2L16 20.8l-5.6 3.1 1.3-6.2L7 13.5l6.3-.7z' fill='white'/></svg>">
+<style>
+@font-face { font-family: Overpass; src: url(/static/overpass.woff2) format("woff2"); font-weight: 100 900; font-display: swap; }
+:root {
+  --land: #eef3f0; --paper: #ffffff; --ink: #15302a; --soft: #546a63; --road: #c6d2cc;
+  --sign: #0a6847; --sign-deep: #075238; --route: #1f4c9c; --caution: #f6c343; --stop: #ad3327; --grey-star: #93a29c;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--land); color: var(--ink); font: 400 17px/1.5 Overpass, "Helvetica Neue", Arial, sans-serif; }
+button, input, textarea { font: inherit; color: inherit; }
+a { color: var(--route); }
+:focus-visible { outline: 3px solid var(--route); outline-offset: 3px; }
+.wrap { max-width: 1080px; margin: 0 auto; padding: 0 24px; }
+header { display: flex; align-items: baseline; gap: 28px; padding: 22px 0 18px; }
+header a { text-decoration: none; color: var(--ink); font-weight: 600; padding: 4px 0; border-bottom: 3px solid transparent; }
+header a[aria-current] { border-color: var(--sign); }
+header .status { margin-left: auto; color: var(--soft); font-size: 15px; }
+
+/* the road sign you type on */
+.sign { background: var(--sign); color: #fff; border-radius: 20px; padding: 8px; }
+.sign-in { border: 3px solid #fff; border-radius: 13px; padding: 20px 24px 22px; display: grid; grid-template-columns: 1fr auto; gap: 4px 24px; align-items: end; }
+.sign label { font-size: 18px; font-weight: 500; grid-column: 1 / -1; }
+.sign textarea { width: 100%; background: none; border: 0; color: #fff; font-size: clamp(26px, 4.4vw, 44px); font-weight: 700; line-height: 1.16; letter-spacing: -.01em; resize: none; padding: 4px 0 0; overflow: hidden; }
+.sign textarea::placeholder { color: #ffffff80; }
+.sign textarea:focus { outline: none; }
+.sign:focus-within { background: var(--sign-deep); }
+.sign button { background: #fff; color: var(--sign-deep); border: 0; border-radius: 9px; font-weight: 700; font-size: 19px; padding: 13px 24px 10px; cursor: pointer; }
+.sign button:focus-visible { outline-color: #fff; }
+.sign button[disabled] { opacity: .6; cursor: default; }
+
+.plan { margin: 16px 0 0; color: var(--soft); max-width: 75ch; }
+.plan b { color: var(--ink); font-weight: 600; }
+.note { margin: 6px 0 0; color: var(--soft); max-width: 75ch; }
+.tries { margin: 26px 0 0; padding: 0; list-style: none; }
+.tries button { background: none; border: 0; padding: 4px 0; color: var(--route); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; text-align: left; }
+
+/* one result */
+.hit { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 14px 32px; padding: 30px 0 26px; border-bottom: 2px solid var(--road); }
+.hit video { width: 100%; aspect-ratio: 16 / 9; background: #0f201c; border-radius: 6px; display: block; }
+.hit h2 { margin: 0; font-size: 21px; line-height: 1.25; font-weight: 700; overflow-wrap: anywhere; }
+.when { color: var(--soft); margin: 2px 0 14px; }
+.state { display: inline-block; font-weight: 700; font-size: 15px; padding: 5px 11px 2px; border-radius: 5px; background: var(--road); margin-bottom: 10px; }
+.state.confirmed { background: var(--sign); color: #fff; }
+.state.possible { background: var(--caution); }
+.state.rejected { background: var(--stop); color: #fff; }
+.route { list-style: none; margin: 0; padding: 0 0 0 26px; position: relative; }
+.route::before { content: ""; position: absolute; left: 6px; top: 12px; bottom: 26px; width: 4px; background: var(--sign); border-radius: 2px; }
+.route li { position: relative; padding-bottom: 6px; }
+.route li::before { content: ""; position: absolute; left: -26px; top: 5px; width: 16px; height: 16px; border-radius: 50%; background: var(--paper); border: 4px solid var(--sign); }
+.route li.gap { color: var(--soft); font-size: 15px; padding: 0 0 8px; }
+.route li.gap::before { display: none; }
+.route strong { font-weight: 700; }
+.route small { display: block; color: var(--soft); font-size: 15px; line-height: 1.4; }
+.route .jump { background: none; border: 0; padding: 0; color: var(--route); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.acts { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; align-items: center; }
+.acts button, .acts a, .plain { background: var(--paper); border: 2px solid var(--road); border-radius: 8px; padding: 8px 14px 5px; font-weight: 600; color: var(--ink); text-decoration: none; cursor: pointer; }
+.acts button:hover, .acts a:hover, .plain:hover { border-color: var(--ink); }
+.acts [aria-pressed=true].yes { background: var(--sign); border-color: var(--sign); color: #fff; }
+.acts [aria-pressed=true].no { background: var(--stop); border-color: var(--stop); color: #fff; }
+.strip { grid-column: 1 / -1; }
+.strip svg { display: block; width: 100%; height: 62px; overflow: visible; }
+.strip p { margin: 2px 0 0; font-size: 14px; color: var(--soft); }
+.hit.out { opacity: .62; }
+
+/* nothing found */
+.none { display: grid; grid-template-columns: 148px 1fr; gap: 34px; align-items: center; padding: 38px 0 20px; }
+.diamond { width: 104px; height: 104px; margin: 22px; background: var(--caution); border: 4px solid var(--ink); border-radius: 12px; transform: rotate(45deg); display: grid; place-items: center; box-shadow: 0 0 0 5px var(--caution); }
+.diamond span { transform: rotate(-45deg); font-weight: 800; font-size: 25px; line-height: 1; text-align: center; }
+.none p { font-size: 21px; line-height: 1.4; margin: 0; max-width: 52ch; }
+
+/* recordings and labels */
+h1 { font-size: 30px; line-height: 1.2; margin: 14px 0 6px; font-weight: 700; }
+.row { padding: 22px 0; border-bottom: 2px solid var(--road); }
+.row h2 { margin: 0; font-size: 20px; overflow-wrap: anywhere; }
+.row .acts { margin-top: 10px; }
+.addfile { display: flex; gap: 12px; margin: 18px 0 6px; flex-wrap: wrap; }
+.addfile input { flex: 1 1 340px; border: 2px solid var(--road); border-radius: 8px; padding: 10px 14px 7px; background: var(--paper); }
+.addfile button { background: var(--sign); border: 0; color: #fff; font-weight: 700; border-radius: 8px; padding: 11px 20px 8px; cursor: pointer; }
+.warn { background: var(--caution); padding: 9px 14px 6px; border-radius: 6px; margin: 10px 0 0; max-width: 80ch; }
+.desk { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 4fr); gap: 28px; margin-top: 16px; }
+.desk video { width: 100%; background: #0f201c; border-radius: 6px; }
+.keys { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 6px 14px; margin: 16px 0; }
+.keys button { background: var(--paper); border: 2px solid var(--road); border-radius: 7px; padding: 6px 10px 3px; text-align: left; cursor: pointer; display: grid; grid-template-columns: 20px 1fr; line-height: 1.3; align-items: center; }
+.keys kbd { font: inherit; font-weight: 800; color: var(--sign); }
+.keys button.on { border-color: var(--sign); background: var(--sign); color: #fff; }
+.keys button.on kbd { color: #fff; }
+.done { list-style: none; margin: 0; padding: 0; max-height: 60vh; overflow: auto; }
+.done li { display: flex; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--road); align-items: baseline; }
+.done .t { min-width: 62px; font-variant-numeric: tabular-nums; }
+.done button { background: none; border: 0; color: var(--route); text-decoration: underline; cursor: pointer; padding: 0; }
+.done li button:last-child { margin-left: auto; color: var(--stop); }
+@media (max-width: 760px) {
+  .hit, .desk, .none { grid-template-columns: minmax(0, 1fr); }
+  .sign-in { grid-template-columns: 1fr; padding: 16px 16px 18px; }
+  .sign button { justify-self: start; margin-top: 10px; }
+  header { flex-wrap: wrap; gap: 6px 22px; } header .status { margin-left: 0; flex-basis: 100%; }
+}
+@media (prefers-reduced-motion: no-preference) { .state, .hit { transition: background-color .25s, opacity .25s; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <a href="#/" data-page="find">Find a moment</a>
+    <a href="#/recordings" data-page="recordings">Recordings</a>
+    <span class="status" id="status" role="status"></span>
+  </header>
+  <main id="view"></main>
+</div>
+<script>
+const $ = (s, at = document) => at.querySelector(s);
+const view = $("#view");
+let world = { recordings: [], events: [], model: null }, turn = 0, watching = 0;
+
+// Titles and speech come from files, so every bit of text is escaped before it goes on the page.
+const safe = t => String(t ?? "").replace(/[&<>"']/g, c => "&#" + c.charCodeAt(0) + ";");
+const clock = s => { s = Math.max(0, Math.floor(s)); const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, x = String(s % 60).padStart(2, "0"); return h ? `${h}:${String(m).padStart(2, "0")}:${x}` : `${m}:${x}`; };
+const length = s => s < 100 ? `${Math.round(s)} s` : `${Math.round(s / 60)} min`;
+const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+
+async function ask(url, body, method) {
+  const r = await fetch(url, body === undefined && !method ? {} : { method: method || "POST", headers: { "Content-Type": "application/json", "X-Gsearch": "1" }, body: body === undefined ? undefined : JSON.stringify(body) });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(typeof data.detail === "string" ? data.detail : "That did not work. Look at the window where the program runs.");
+  return data;
+}
+
+// ---- the strip under a result: stars over time, events as ticks ----
+const lines = {};
+async function strip(place, id, from, to) {
+  const d = lines[id] ||= await ask(`/api/recordings/${id}`);
+  const x = s => (s / d.seconds * 1000).toFixed(2), look = { white: "var(--ink)", grey: "var(--grey-star)", red: "var(--stop)", hollow: "none" };
+  const bars = d.stars.map(([a, b, n, c]) => `<rect x="${x(a)}" y="${40 - n * 6}" width="${Math.max(1.2, x(b) - x(a))}" height="${n * 6}" fill="${look[c]}" ${c === "hollow" ? 'stroke="var(--ink)" stroke-width="1"' : ""}><title>${n} ${c} star${n > 1 ? "s" : ""}, ${clock(a)} to ${clock(b)}</title></rect>`).join("");
+  const ticks = d.events.filter(e => !e.name.startsWith("wanted") && e.name !== "police_chase").map(e => `<g><title>${safe(e.title)}, ${clock(e.starts)}</title><rect x="${x(e.starts) - 4}" y="40" width="8" height="14" fill="transparent"/><rect x="${x(e.starts) - 1}" y="43" width="2" height="9" fill="${e.confidence >= .6 ? "var(--route)" : "var(--caution)"}"/></g>`).join("");
+  const here = from === undefined ? "" : `<rect x="${x(from) - 2}" y="0" width="${Math.max(5, x(to) - x(from) + 4)}" height="56" fill="var(--sign)" opacity=".18"/><rect x="${x(from) - 2}" y="54" width="${Math.max(5, x(to) - x(from) + 4)}" height="4" fill="var(--sign)"/>`;
+  const holes = d.gaps.map(([a, b]) => `<rect x="${x(a)}" y="0" width="${Math.max(2, x(b) - x(a))}" height="54" fill="var(--road)"><title>The recording stopped here</title></rect>`).join("");
+  place.innerHTML = `<svg viewBox="0 0 1000 60" preserveAspectRatio="none" role="img" aria-label="Wanted stars and events over the whole recording">${holes}${here}<rect x="0" y="40" width="1000" height="1.5" fill="var(--soft)"/>${bars}${ticks}</svg><p>The whole recording, ${clock(d.seconds)}. Bars are wanted stars, ticks are events.</p>`;
+}
+
+// ---- find a moment ----
+const examples = ["lost the cops, then crashed right after", "police chase that ended with me getting busted", "five star chase", "drove into the water", "got wasted during a shootout"];
+
+function pageFind() {
+  view.innerHTML = `<form class="sign"><div class="sign-in"><label for="q">What happened?</label>
+    <textarea id="q" rows="1" maxlength="500" placeholder="lost the cops, then crashed" spellcheck="false"></textarea>
+    <button>Find it</button></div></form><div id="out" aria-live="polite"></div>`;
+  const q = $("#q"), grow = () => { q.style.height = "auto"; q.style.height = q.scrollHeight + "px"; };
+  q.addEventListener("input", grow);
+  q.addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $(".sign").requestSubmit(); } });
+  $(".sign").addEventListener("submit", e => { e.preventDefault(); find(q.value); });
+  $("#out").innerHTML = world.recordings.length
+    ? `<ul class="tries">${examples.map(t => `<li><button>${safe(t)}</button></li>`).join("")}</ul>`
+    : `<p class="plan">There are no recordings yet. <a href="#/recordings">Add one</a> and search it here.</p>`;
+  $("#out").onclick = e => { if (e.target.matches(".tries button")) { q.value = e.target.textContent; grow(); find(q.value); } };
+  grow(); q.focus();
+}
+
+function understood(a) {
+  const { steps, links } = a.plan;
+  if (!steps.length) return "";
+  const name = s => `<b>${safe(s.titles.length ? s.titles.join(" or ") : `“${s.describe}”`)}</b>${s.stars ? ` with ${plural(s.stars, "star")}` : ""}${s.titles.length && s.describe ? ` (${safe(s.describe)})` : ""}`;
+  return `<p class="plan">Looking for ${steps.map((s, i) => (i ? { after: `, then within ${length(links[i - 1].within)} `, during: " with, during it, ", ends: " that ends with ", when: " and at about the same time ", near: ` and within ${length(links[i - 1].within)} of it ` }[links[i - 1].kind] : "") + name(s)).join("")}.</p>`;
+}
+
+async function find(sentence) {
+  sentence = sentence.trim();
+  if (!sentence) return $("#q").focus();
+  const mine = ++turn, out = $("#out"), button = $(".sign button");
+  button.disabled = true;
+  try {
+    const a = await ask("/api/search", { sentence });
+    if (mine !== turn) return;
+    const notes = a.notes.map(n => `<p class="note">${safe(n)}</p>`).join("");
+    out.innerHTML = understood(a) + notes + (a.results.length ? "" : nothing(a.message)) + '<div id="hits"></div>';
+    a.results.forEach((r, i) => $("#hits").append(hit(a, r, i)));
+    if (!a.results.length && a.nearest) { $("#hits").append(hit(a, a.nearest, -1)); }
+    button.disabled = false;                       // the clips are here; checking them goes on meanwhile
+    for (let i = 0; i < a.results.length && mine === turn; i++) if (a.results[i].will_check) await check(a, i);
+    if (mine === turn && a.results.length && !document.querySelector(".hit:not(.out)"))
+      $("#hits").insertAdjacentHTML("beforebegin", nothing("The video model looked at every clip below and threw them all out."));
+  } catch (bad) { if (mine === turn) out.innerHTML = `<p class="warn">${safe(bad.message)}</p>`; }
+  finally { button.disabled = false; }
+}
+
+const nothing = text => `<div class="none"><div class="diamond" aria-hidden="true"><span>No<br>match</span></div><p>${safe(text)}</p></div>`;
+const says = { match: "Match", possible: "Possible match", confirmed: "Confirmed", rejected: "Thrown out", checking: "Checking the clip" };
+
+function hit(a, r, i) {
+  const el = document.createElement("article"), url = `/clip/${r.recording}/${r.start.toFixed(1)}-${r.end.toFixed(1)}.mp4`;
+  el.className = "hit";
+  const steps = r.steps.map((s, k) => {
+    const before = r.steps[k - 1], gap = before ? s.start - Math.max(before.start, before.end) : 0;
+    const link = before ? `<li class="gap">${gap >= 0 ? `${length(gap)} later` : "during that"}</li>` : "";
+    return `${link}<li><strong>${safe(s.title)}</strong> at <button class="jump" data-t="${s.start - r.start}">${clock(s.start)}</button>${s.sure ? "" : " (not certain)"}<small>${safe((s.proof[0] || {}).detail || "")}</small></li>`;
+  }).join("");
+  const state = i < 0 ? "" : `<span class="state ${r.will_check ? "" : r.state}">${says[r.will_check ? "checking" : r.state]}</span>`;
+  el.innerHTML = `<div><video controls preload="${i > 0 ? "none" : "metadata"}" poster="/still/${r.recording}/${r.steps[0].start.toFixed(1)}.jpg" src="${url}?preview=true"></video><p class="note cutting">${i > 0 ? "" : "Cutting the clip"}</p></div>
+    <div>${i < 0 ? `<span class="state">The closest there is</span>` : state}<h2>${safe(r.title)}</h2><p class="when">${clock(r.start)} to ${clock(r.end)}</p>
+    <ol class="route">${steps}</ol><p class="note why">${safe(r.why)}</p>
+    <div class="acts">${i < 0 ? "" : '<button class="yes" aria-pressed="false">Right</button><button class="no" aria-pressed="false">Wrong</button>'}<a href="${url}" download>Save clip</a></div></div>
+    <div class="strip"></div>`;
+  strip($(".strip", el), r.recording, r.start, r.end).catch(() => {});
+  $("video", el).addEventListener("play", e => { if (e.target.readyState === 0) $(".cutting", el).textContent = "Cutting the clip"; });
+  $("video", el).addEventListener("loadedmetadata", () => $(".cutting", el).textContent = "");
+  $("video", el).addEventListener("error", () => $(".cutting", el).textContent = "The clip could not be cut. Is the recording still where it was?");
+  el.addEventListener("click", async e => {
+    const video = $("video", el);
+    if (e.target.matches(".jump")) { video.currentTime = Math.max(0, +e.target.dataset.t - 1); video.play(); }
+    if (e.target.matches(".yes, .no")) {
+      const right = e.target.matches(".yes");
+      try {
+        await ask("/api/verdict", { search: a.id, rank: i, right });
+        for (const b of el.querySelectorAll(".yes, .no")) b.setAttribute("aria-pressed", b === e.target);
+        $(".why", el).textContent = right ? "Saved. It also counts as a label when you score the project." : "Saved. This clip will not come up for this search again.";
+      } catch (bad) { $(".why", el).textContent = bad.message; }
+    }
+  });
+  return el;
+}
+
+async function check(a, i) {
+  const el = document.querySelectorAll("#hits .hit")[i];
+  let done;
+  try { done = await ask("/api/check", { search: a.id, rank: i }); } catch (bad) { done = { state: a.results[i].state, why: bad.message }; }
+  if (!el || !el.isConnected) return;
+  const tag = $(".state", el);
+  tag.className = `state ${done.state}`; tag.textContent = says[done.state];
+  $(".why", el).textContent = done.why;
+  el.classList.toggle("out", done.state === "rejected");
+}
+
+// ---- recordings ----
+function pageRecordings() {
+  view.innerHTML = `<h1>Recordings</h1>
+    <form class="addfile"><input id="path" aria-label="Where the video file is" placeholder="/Users/you/Movies/session.mp4" autocomplete="off"><button>Add recording</button></form>
+    <p class="note">In Finder, hold Option and right-click the file, then choose “Copy as Pathname”.</p><div id="said"></div><div id="rows"></div>`;
+  $(".addfile").addEventListener("submit", async e => {
+    e.preventDefault();
+    try { await ask("/api/add", { path: $("#path").value }); $("#path").value = ""; $("#said").innerHTML = ""; refresh(); }
+    catch (bad) { $("#said").innerHTML = `<p class="warn">${safe(bad.message)}</p>`; }
+  });
+  drawRows();
+}
+function drawRows() {
+  const rows = $("#rows");
+  if (!rows) return;
+  rows.innerHTML = (world.error ? `<p class="warn">${safe(world.error)}</p>` : "") + (world.recordings.map(r => `<section class="row"><h2>${safe(r.title)}</h2>
+    <p class="when">${clock(r.seconds)}, ${plural(r.events, "event")}, ${plural(r.labels, "label")}${r.usd ? `, $${r.usd.toFixed(2)} spent on the video model` : ""}</p>
+    ${r.missing ? '<p class="warn">The file is no longer where it was. Add it again from its new place.</p>' : ""}${r.warnings.map(w => `<p class="warn">${safe(w)}</p>`).join("")}
+    <div class="strip" data-id="${r.id}"></div><div class="acts"><a href="#/label/${r.id}">Label it by hand</a></div></section>`).join("") || '<p class="plan">Nothing here yet.</p>');
+  for (const s of rows.querySelectorAll(".strip")) { delete lines[s.dataset.id]; strip(s, s.dataset.id).catch(() => {}); }
+}
+
+// ---- labels: the answer key we score against ----
+const keyFor = { crime_reported: "r", wanted_start: "1", wanted_up: "2", wanted_end: "3", busted: "b", wasted: "d", mission_passed: "n", mission_failed: "m", police_chase: "p", escaped_police: "x", crash: "c", car_flip: "f", explosion: "e", water_landing: "w", shootout: "s" };
+async function pageLabel(id) {
+  const [info, list] = await Promise.all([ask(`/api/recordings/${id}`), ask(`/api/recordings/${id}/labels`)]);
+  const open = {};
+  view.innerHTML = `<h1>${safe(info.title)}</h1><p class="note">Play the video and press a key when something happens. For a chase or a shootout, press once at the start and once at the end. Space plays and pauses, the arrows move 5 seconds, comma and full stop move one frame.</p>
+    <div class="desk"><div><video controls src="/video/${id}"></video><div class="keys">${world.events.map(e => `<button data-name="${e.name}"><kbd>${keyFor[e.name]}</kbd><span>${safe(e.title)}</span></button>`).join("")}</div></div><ol class="done"></ol></div>`;
+  const video = $("video", view), done = $(".done", view), title = Object.fromEntries(world.events.map(e => [e.name, e]));
+  const draw = () => done.innerHTML = list.sort((a, b) => a.start - b.start).map(l => `<li><button class="t" data-t="${l.start}">${clock(l.start)}</button><span>${safe(title[l.name].title)}</span><button data-id="${l.id}" aria-label="Remove ${safe(title[l.name].title)} at ${clock(l.start)}">Remove</button></li>`).join("") || "<li>No labels yet.</li>";
+  const mark = async name => {
+    const t = video.currentTime, b = $(`[data-name=${name}]`, view);
+    if (title[name].period && open[name] === undefined) { open[name] = t; b.classList.add("on"); return; }
+    const start = title[name].period ? open[name] : t;
+    delete open[name]; b.classList.remove("on");
+    list.push(await ask(`/api/recordings/${id}/labels`, { name, start: Math.min(start, t), end: Math.max(start, t) })); draw();
+  };
+  view.onclick = async e => {
+    const b = e.target.closest("button"); if (!b) return;
+    if (b.dataset.name) { mark(b.dataset.name); b.blur(); }
+    else if (b.dataset.t) video.currentTime = Math.max(0, b.dataset.t - 1);
+    else if (b.dataset.id) { await ask(`/api/labels/${b.dataset.id}`, undefined, "DELETE"); list.splice(list.findIndex(l => l.id == b.dataset.id), 1); draw(); }
+  };
+  document.onkeydown = e => {
+    if (e.metaKey || e.ctrlKey || e.altKey || e.target.matches("input, textarea")) return;
+    const name = Object.keys(keyFor).find(n => keyFor[n] === e.key.toLowerCase());
+    if (name) mark(name);
+    else if (e.key === " ") video.paused ? video.play() : video.pause();
+    else if (e.key === "ArrowLeft" || e.key === "ArrowRight") video.currentTime += e.key === "ArrowLeft" ? -5 : 5;
+    else if (e.key === "," || e.key === ".") { video.pause(); video.currentTime += (e.key === "," ? -1 : 1) / 30; }
+    else return;
+    e.preventDefault();
+  };
+  draw();
+}
+
+// ---- keeping the page up to date ----
+async function refresh() {
+  clearTimeout(watching);
+  try {
+    const before = world.recordings.map(r => r.id + ":" + r.events).join();
+    world = await ask("/api/state");
+    const w = world.work;
+    $("#status").textContent = w ? `${w.file}: ${w.step}` : world.model_trouble || (world.model ? `Video model: ${world.model}` : "No video model: only what the screen and the sound show");
+    if (before !== world.recordings.map(r => r.id + ":" + r.events).join() || world.error) drawRows();
+    if (w) watching = setTimeout(refresh, 1500);
+  } catch { $("#status").textContent = "The program is not running. Start it again with: gsearch web"; watching = setTimeout(refresh, 4000); }
+}
+async function go() {
+  turn++; document.onkeydown = null; view.onclick = null;
+  const [page = "", id] = location.hash.replace(/^#\//, "").split("/");
+  for (const a of document.querySelectorAll("header a")) a.dataset.page === (page || "find") ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current");
+  if (page === "recordings") pageRecordings();
+  else if (page === "label") await pageLabel(id).catch(bad => view.innerHTML = `<p class="warn">${safe(bad.message)}</p>`);
+  else pageFind();
+}
+addEventListener("hashchange", go);
+refresh().then(go);
+</script>
+</body>
+</html>
