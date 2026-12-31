@@ -2,7 +2,8 @@
 
 A lit star is one flat colour inside a dark outline. That is what makes it readable on any
 background: we compare the inside of the star with its outline, not with the scenery behind it.
-A hollow star is the opposite: a bright outline with the scenery showing through.
+A hollow star is the opposite: a bright outline with the scenery showing through. When that outline
+is red, the star says the same as a red one: nobody is after you, but the area is still hot.
 
 Stars fill from right to left, so slot 0 is the rightmost one.
 """
@@ -95,6 +96,7 @@ class StarReader:
         self.min_match: float = s["min_match"]
         self.min_match_hollow: float = s["min_match_hollow"]
         self.min_match_red: float = s["min_match_red"]
+        self.min_match_outline: float = s["min_match_outline"]
         self.grey_to, self.white_from = s["grey_to"], s["white_from"]
 
         self.fill = _star(7.4, 0.40)
@@ -108,7 +110,11 @@ class StarReader:
         dark = _star(10.4, 0.42) & ~_star(9.4, 0.42)
         self.hollow = _Shape([(inside, 0.0, 0.25), (dark, 0.0, 0.25), (line, 1.0, 0.5)])
 
+        around = _star(12.0, 0.42) & ~_star(10.5, 0.42)
+        self.outline = _Shape([(_star(4.0, 0.42), 0.0, 0.25), (around, 0.0, 0.25), (line, 1.0, 0.5)])
+
         self.fill_at, self.ring_at = np.flatnonzero(self.fill), np.flatnonzero(self.ring)
+        self.line_at = np.flatnonzero(_star(7.6, 0.42) & ~_star(5.6, 0.42))
         self._rows, self._cols = np.divmod(np.arange(SIZE * SIZE), SIZE)
 
     def _enlarge(self, crop: np.ndarray) -> tuple[np.ndarray, np.ndarray, int]:
@@ -133,8 +139,9 @@ class StarReader:
         hollow = self.hollow.match(light[index[:, self.hollow.at]])
         # A dark red star is as dark as its own outline, so it is looked for in "how red is it" instead.
         red = self.red.match(redness[index[:, self.red.at]])
-        best, best_red = int(np.argmax(solid)), int(np.argmax(red))
-        fill, in_red = index[best, self.fill_at], index[best_red, self.fill_at]
+        outline = self.outline.match(redness[index[:, self.outline.at]])
+        best, best_red, best_line = int(np.argmax(solid)), int(np.argmax(red)), int(np.argmax(outline))
+        fill, in_red, in_line = index[best, self.fill_at], index[best_red, self.fill_at], index[best_line, self.line_at]
         return {
             "solid": float(solid[best]),
             "hollow": float(hollow.max()),
@@ -146,7 +153,15 @@ class StarReader:
             "red_fill": float(redness[in_red].mean()),
             "red_light": float(light[in_red].mean()),
             "red_spread": float(redness[in_red].std()),
-            "shifts": {"hollow": shifts[int(np.argmax(hollow))], "red": shifts[best_red], "solid": shifts[best]},
+            "outline": float(outline[best_line]),
+            "line_red": float(redness[in_line].mean()),
+            "line_light": float(light[in_line].mean()),
+            "shifts": {
+                "hollow": shifts[int(np.argmax(hollow))],
+                "outline": shifts[best_line],
+                "red": shifts[best_red],
+                "solid": shifts[best],
+            },
         }
 
     def measure(self, crop: np.ndarray, shifts: list[tuple[float, float]] | None = None) -> list[dict]:
@@ -163,6 +178,12 @@ class StarReader:
             and m["red_spread"] < 0.7 * m["red_fill"]
         ):
             return "red", m["red"]
+        if (
+            m["outline"] >= self.min_match_outline
+            and m["line_red"] > 20
+            and m["line_red"] > 0.3 * m["line_light"]  # real ones have 0.45 or more
+        ):
+            return "outline", m["outline"]
         if (
             m["solid"] >= max(self.min_match, m["hollow"])
             and m["fill"] - m["ring"] > 0.10 * m["fill"]
@@ -187,16 +208,16 @@ class StarReader:
             kind, fit = self._kind(m)
             if kind is None:
                 break
-            light = m["red_light" if kind == "red" else "fill"]
-            if "hollow" not in (kind, colour) and count and abs(light - first) > 16:
+            light = m[{"red": "red_light", "outline": "line_light"}.get(kind, "fill")]
+            if count and not {"hollow", "outline"} & {kind, colour} and abs(light - first) > 16:
                 break  # stars in one row are all equally bright
             if count == 0:
                 colour, first = kind, light
-                x, y = m["shifts"][kind if kind in ("red", "hollow") else "solid"]
+                x, y = m["shifts"][kind if kind in ("red", "hollow", "outline") else "solid"]
                 shifts = [(x + dx, y + dy) for dx, dy in self.NEAR]
             count += 1
             match = min(match, fit)
-        return StarReading(count, colour, round(match, 3) if count else 0.0)
+        return StarReading(count, "red" if colour == "outline" else colour, round(match, 3) if count else 0.0)
 
     def crop(self, frame: np.ndarray, box: list[int], layout: Layout | None = None) -> np.ndarray:
         """The star box of a 1280x720 frame, brought to the usual size when the layout differs."""

@@ -171,7 +171,7 @@ class Indexer:
         return f"{number}-{hashlib.sha256(json.dumps(about, sort_keys=True, default=str).encode()).hexdigest()[:8]}"
 
     def _screen_version(self) -> str:
-        return self._version(5, self.profile.stars, self.profile.text)
+        return self._version(6, self.profile.stars, self.profile.text)
 
     def _sound_version(self) -> str:
         return self._version(3, self.profile.sounds)

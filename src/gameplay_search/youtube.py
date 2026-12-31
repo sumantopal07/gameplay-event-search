@@ -136,6 +136,10 @@ def connect(open_page=webbrowser.open, say=print, wait: float = 300) -> dict:
     return channel
 
 
+def has_client() -> bool:
+    return (_folder() / "client.json").is_file()
+
+
 def channel() -> dict | None:
     """The connected channel, or nothing."""
     saved = _read("token.json")

@@ -23,6 +23,7 @@ from .stars import HALF, SIZE, UP, _star
 
 FPS, RATE = 30, 16000
 WHITE, GREY, RED = (178, 178, 178), (93, 93, 93), (25, 25, 57)  # measured on real footage, BGR
+HOT = (52, 52, 136)  # the outline of a star when the area is still hot
 
 
 @dataclass
@@ -210,14 +211,14 @@ class _Painter:
                 area = area * (1 - 0.22 * small(self.fill))  # an unlit star is a faint shadow
             else:
                 ring = small(self.ring)
-                area = (
-                    area * (1 - ring) + 24 * ring
-                    if colour != "hollow"
-                    else area * (1 - 0.8 * (ring - small(self.fill)))
-                )
-                if colour == "hollow":
-                    area = area * (1 - small(self.line)) + np.array(WHITE, np.float32) * small(self.line)
+                see_through = {"hollow": WHITE, "outline": HOT}
+                if colour in see_through:
+                    area = area * (1 - 0.8 * (ring - small(self.fill)))
+                    area = area * (1 - small(self.line)) + np.array(see_through[colour], np.float32) * small(self.line)
+                elif colour == "off":  # a blinking star while it is dark: only its edge can be seen
+                    area = (area * (1 - ring) + 24 * ring) * (1 - 0.25 * small(self.fill))
                 else:
+                    area = area * (1 - ring) + 24 * ring
                     paint = {"white": WHITE, "grey": GREY, "red": RED}[colour]
                     area = area * (1 - small(self.fill)) + np.array(paint, np.float32) * small(self.fill)
             frame[y0 : y0 + size, x0 : x0 + size] = np.clip(area, 0, 255).astype(np.uint8)

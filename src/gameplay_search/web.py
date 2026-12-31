@@ -4,16 +4,18 @@ from __future__ import annotations
 
 import threading
 import traceback
+from collections.abc import Callable
 from pathlib import Path
+from typing import Literal
 
 from fastapi import Depends, FastAPI, Header, HTTPException
-from fastapi.responses import FileResponse, HTMLResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from . import db as database
-from . import media
+from . import media, publish, youtube
 from .config import settings
 from .indexer import Indexer
 from .profile import load
@@ -46,20 +48,41 @@ class NewFile(BaseModel):
     path: str
 
 
+class Stretch(BaseModel):
+    recording: int
+    start: float
+    end: float
+
+
+class Post(BaseModel):
+    """What the person sees on the page. Exactly this is saved and uploaded."""
+
+    title: str
+    description: str
+    tags: list[str]
+    thumbnail: float
+    privacy: Literal["private", "unlisted", "public"]
+
+
+class ClientFile(BaseModel):
+    path: str = ""
+
+
 class Work:
-    """Recordings waiting to be indexed. One at a time, in the background."""
+    """Jobs that take a while. One at a time, in the background."""
 
     def __init__(self):
         self.lock = threading.Lock()
-        self.waiting: list[str] = []
+        self.waiting: list[tuple[str, Callable[[Callable[[str], None]], str | None]]] = []
         self.now: dict | None = None
         self.last_error = ""
 
-    def add(self, path: str) -> None:
+    def add(self, name: str, job: Callable[[Callable[[str], None]], str | None]) -> None:
+        """`job` gets a function to tell how far it is. What it returns is shown as a problem."""
         with self.lock:
-            self.waiting.append(path)
+            self.waiting.append((name, job))
             if self.now is None:
-                self.now = {"file": Path(path).name, "step": "Starting"}
+                self.now = {"file": name, "step": "Starting"}
                 threading.Thread(target=self._run, daemon=True).start()
 
     def _run(self) -> None:
@@ -68,22 +91,65 @@ class Work:
                 if not self.waiting:
                     self.now = None
                     return
-                path = self.waiting.pop(0)
-                self.now = {"file": Path(path).name, "step": "Starting"}
+                name, job = self.waiting.pop(0)
+                self.now = {"file": name, "step": "Starting"}
             try:
-                with database.connect() as db:
-                    indexer = Indexer(db, say=lambda text: self.now.update(step=text))
-                    done = indexer.index(indexer.add(path))
-                    self.last_error = " ".join(done["problems"])
+                self.last_error = job(lambda text: self.now.update(step=text)) or ""
             except Exception as bad:
-                traceback.print_exc()
-                self.last_error = f"{Path(path).name}: {bad}"
+                if not isinstance(bad, (media.MediaError, VisionError, youtube.YouTubeError, publish.PostError)):
+                    traceback.print_exc()
+                self.last_error = f"{name}: {bad}"
+
+
+def _index(path: str) -> Callable:
+    def job(say: Callable[[str], None]) -> str:
+        with database.connect() as db:
+            indexer = Indexer(db, say=say)
+            return " ".join(indexer.index(indexer.add(path))["problems"])
+
+    return job
+
+
+def _write_posts(stretch: Stretch | None = None) -> Callable:
+    """Posts for the best moments, or for the clip that somebody chose."""
+
+    def job(say: Callable[[str], None]) -> str | None:
+        profile, model = load(), choose(settings())
+        eyes = Eyes(model, profile) if model else None
+        with database.connect() as db:
+            if stretch:
+                say("Writing a post")
+                pick = publish.chosen(db, stretch.recording, stretch.start, stretch.end)
+                publish.draft(db, stretch.recording, pick, eyes, profile)
+                return None
+            numbers = [r["id"] for r in db.execute("select id from recordings").fetchall()]
+            if not publish.suggest(db, numbers, eyes, say=say):
+                return "There is nothing new that is worth a post. Search for a moment and press “Make a post” there."
+        return None
+
+    return job
+
+
+def _upload(post: int) -> Callable:
+    def job(say: Callable[[str], None]) -> None:
+        with database.connect() as db:
+            say("Cutting the clip")
+            clip, picture = publish.files(db, post)
+            youtube.upload(db, post, clip, picture, say)
+
+    return job
+
+
+def _connect(say: Callable[[str], None]) -> None:
+    say("Waiting for your yes in the browser")
+    youtube.connect(say=lambda _: None)
 
 
 def create() -> FastAPI:
     app = FastAPI(title="Gameplay search", docs_url=None, redoc_url=None)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "testserver"])
-    profile, work, cutting = load(), Work(), threading.Semaphore(2)
+    profile, cutting = load(), threading.Semaphore(2)
+    work, online = Work(), Work()  # an upload does not have to wait until an hour of video is read
     try:
         model, trouble = choose(settings(), quick=True), ""
     except VisionError as bad:
@@ -133,6 +199,8 @@ def create() -> FastAPI:
             "work": work.now,
             "waiting": len(work.waiting),
             "error": work.last_error,
+            "online": online.now,
+            "online_error": online.last_error,
             "model": model.name if model else None,
             "free": bool(model and model.free),
             "model_trouble": trouble,
@@ -256,8 +324,82 @@ def create() -> FastAPI:
         path = Path(new.path.strip().strip("'\"")).expanduser()
         if not path.is_file():
             raise HTTPException(400, f"There is no file at {path}")
-        work.add(str(path))
+        work.add(path.name, _index(str(path)))
         return {"started": True}
+
+    # ---- posts for YouTube ------------------------------------------------------------------
+
+    @app.get("/api/posts")
+    def posts(connection=Depends(db)):
+        rows = connection.execute(
+            "select p.*, r.title as recording_title, r.path from posts p join recordings r on r.id = p.recording_id "
+            "where p.state <> 'dropped' order by p.state = 'uploaded', p.fun desc, p.id"
+        ).fetchall()
+        for r in rows:
+            r["missing"] = not Path(r.pop("path")).is_file()
+            del r["session"]
+        return {"posts": rows, "channel": youtube.channel(), "can_connect": youtube.has_client()}
+
+    @app.post("/api/posts/suggest", dependencies=[Depends(from_page)])
+    def suggest():
+        work.add("Posts", _write_posts())
+        return {"started": True}
+
+    @app.post("/api/posts", dependencies=[Depends(from_page)])
+    def new_post(stretch: Stretch, connection=Depends(db)):
+        publish.chosen(connection, stretch.recording, stretch.start, stretch.end)  # says at once what is wrong
+        work.add("Post", _write_posts(stretch))
+        return {"started": True}
+
+    @app.put("/api/posts/{number}", dependencies=[Depends(from_page)])
+    def save_post(number: int, post: Post, connection=Depends(db)):
+        publish.change(connection, number, **post.model_dump())
+        return {"saved": True}
+
+    @app.post("/api/posts/{number}/upload", dependencies=[Depends(from_page)])
+    def upload_post(number: int, post: Post, connection=Depends(db)):
+        """Takes what is on the screen, so nothing else can go online than what the person has seen."""
+        channel = youtube.channel()
+        if not channel:
+            raise HTTPException(400, "Connect your channel first")
+        publish.change(connection, number, **post.model_dump())
+        online.add(f"To {channel['handle'] or channel['title']}", _upload(number))
+        return {"started": True}
+
+    @app.delete("/api/posts/{number}", dependencies=[Depends(from_page)])
+    def drop_post(number: int, connection=Depends(db)):
+        connection.execute("update posts set state = 'dropped' where id = %s and state = 'draft'", [number])
+        return {"dropped": True}
+
+    @app.get("/thumbnail/{number}/{at}.jpg")
+    def thumbnail(number: int, at: float, connection=Depends(db)):
+        """Exactly the picture that YouTube would get."""
+        with cutting:
+            picture = publish.picture(recording(connection, number)["path"], at)
+        return Response(picture, media_type="image/jpeg", headers={"Cache-Control": "max-age=86400"})
+
+    @app.post("/api/youtube/connect", dependencies=[Depends(from_page)])
+    def connect_channel(client: ClientFile):
+        if client.path.strip():
+            path = Path(client.path.strip().strip("'\"")).expanduser()
+            if not path.is_file():
+                raise HTTPException(400, f"There is no file at {path}")
+            youtube.take_client(path)
+        if not youtube.has_client():
+            raise HTTPException(400, "Give the client file from Google Cloud first")
+        online.add("YouTube", _connect)
+        return {"started": True}
+
+    @app.delete("/api/youtube", dependencies=[Depends(from_page)])
+    def disconnect_channel():
+        youtube.disconnect()
+        return {"disconnected": True}
+
+    @app.exception_handler(publish.PostError)
+    @app.exception_handler(youtube.YouTubeError)
+    @app.exception_handler(media.MediaError)
+    def explained(_, problem: Exception):
+        return JSONResponse({"detail": str(problem)}, 400)
 
     app.mount("/static", StaticFiles(directory=HERE), name="static")
     return app

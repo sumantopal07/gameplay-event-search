@@ -145,13 +145,13 @@ def good_pictures(path: str, start: float, end: float, wanted: list[float], coun
 def picture(path: str, at: float) -> bytes:
     """The thumbnail itself: 1280 by 720, a little brighter and stronger in colour, because it is seen very small.
 
-    A tenth is cut off on each side. The map, the money, the stars and the subtitles are there.
+    The edges are cut off, because the map, the money, the stars, the notes and the subtitles are there.
     """
     raw = np.frombuffer(media.still(path, at, 1920, best=True), np.uint8)
     frame = cv2.imdecode(raw, cv2.IMREAD_COLOR)
     high, wide = frame.shape[:2]
     if abs(wide / high - 16 / 9) < 0.03:
-        frame = frame[round(0.05 * high) : round(0.85 * high), round(0.1 * wide) : round(0.9 * wide)]
+        frame = frame[round(0.06 * high) : round(0.82 * high), round(0.11 * wide) : round(0.87 * wide)]
         frame = cv2.resize(frame, (1280, 720), interpolation=cv2.INTER_AREA)
     else:  # another shape than 16:9 gets black bars
         scale = min(1280 / frame.shape[1], 720 / frame.shape[0])

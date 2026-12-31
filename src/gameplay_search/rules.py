@@ -44,6 +44,8 @@ class _Level:
     end: float
     looks: int
     first_colour: str
+    hollow: int = 0  # looks in which only the outline was lit: the police don't know who it was
+    longest: int = 0  # looks without a break
 
 
 @dataclass
@@ -53,6 +55,13 @@ class _Wanted:
     top: int
     last_seen: float
     gone: float | None = None
+    looks: int = 0
+    hollow: int = 0
+
+    @property
+    def unknown(self) -> bool:
+        """Nobody ever knew who it was, so there was nobody to escape from."""
+        return self.hollow > 0.8 * self.looks
 
 
 def find_events(runs: list[Run], gaps: list[tuple[float, float]], rules: dict) -> list[Event]:
@@ -95,15 +104,25 @@ def _words(runs: list[Run], rules: dict) -> list[Event]:
     return out
 
 
-def _levels(runs: list[Run], steady: int) -> list[_Level]:
+def _levels(runs: list[Run], rules: dict) -> list[_Level]:
+    """Joins the looks to stretches with the same stars, and drops what was seen too briefly to be true."""
+    steady, blink = rules["steady"], rules["blink"]
     out: list[_Level] = []
     for run in runs:
-        count, _, colour = run.value.partition(" ")
-        if out and (out[-1].count, out[-1].red) == (int(count), colour == "red"):
-            out[-1].end, out[-1].looks = run.end, out[-1].looks + run.looks
+        number, _, colour = run.value.partition(" ")
+        kind, hollow = (int(number), colour == "red"), run.looks if colour == "hollow" else 0
+        same = len(out) - 1
+        while same >= 0 and run.start - out[same].end <= blink and (out[same].count, out[same].red) != kind:
+            same -= 1
+        close = same >= 0 and (same == len(out) - 1 or (kind[0] > 0 and run.start - out[same].end <= blink))
+        if close and (out[same].count, out[same].red) == kind:  # blinking stars go away and come right back
+            before = out[same]
+            before.end, before.looks, before.hollow = run.end, before.looks + run.looks, before.hollow + hollow
+            before.longest = max(before.longest, run.looks)
+            del out[same + 1 :]
         else:
-            out.append(_Level(int(count), colour == "red", run.start, run.end, run.looks, colour))
-    return [x for x in out if x.looks >= steady]
+            out.append(_Level(*kind, run.start, run.end, run.looks, colour, hollow, run.looks))
+    return [x for x in out if x.longest >= steady or (x.longest >= 2 and x.looks >= 2 * steady)]
 
 
 def _stars(runs: list[Run], banners: list[Event], gaps: list[tuple[float, float]], rules: dict) -> list[Event]:
@@ -119,7 +138,13 @@ def _stars(runs: list[Run], banners: list[Event], gaps: list[tuple[float, float]
     endings = sorted((b for b in banners if b.name in ENDINGS), key=lambda b: b.start)
     old: _Wanted | None = None  # the wanted level that ended last
     came_back = rules["come_back"]
-    reds = [r for r in runs if r.value.endswith("red")]
+    levels = _levels(runs, rules)
+    stay = [x.start for x in levels if x.red]
+    flashes = [
+        r
+        for r in runs
+        if r.value.endswith("red") and r.looks >= 2 and all(abs(r.start - t) > rules["blink"] for t in stay)
+    ]  # a single look can be a dark star in front of something red
 
     def finish(w: _Wanted, at: float, how: str, why: str, confidence: float) -> None:
         about = {"since": w.start, "level": w.level, "top": w.top}
@@ -130,7 +155,7 @@ def _stars(runs: list[Run], banners: list[Event], gaps: list[tuple[float, float]
         events.append(ends[0])
         # Losing the police and being caught or killed both clear the stars. Only one is an escape.
         near = rules["end_near_banner"]
-        if how in ("cleared", "vanished") and not any(abs(at - b.start) <= near for b in endings):
+        if how in ("cleared", "vanished") and not w.unknown and not any(abs(at - b.start) <= near for b in endings):
             ends[1] = Event(
                 "escaped_police",
                 at,
@@ -154,7 +179,7 @@ def _stars(runs: list[Run], banners: list[Event], gaps: list[tuple[float, float]
                 0.97,
             )
             return True
-        flash = next((r for r in reds if w.gone is not None and w.last_seen <= r.start <= w.gone + 1), None)
+        flash = next((r for r in flashes if w.gone is not None and w.last_seen <= r.start <= w.gone + 1), None)
         if flash:
             finish(w, flash.start, "cleared", "the stars flashed red and disappeared", 0.85)
             return True
@@ -163,7 +188,7 @@ def _stars(runs: list[Run], banners: list[Event], gaps: list[tuple[float, float]
             return True
         return False
 
-    for level in _levels(runs, rules["steady"]):
+    for level in levels:
         if wanted and any(wanted.last_seen <= a and b <= level.start + 0.001 for a, b in gaps):
             wanted = None  # the recording stopped: we cannot know how it ended
         if level.count == 0:
@@ -173,6 +198,8 @@ def _stars(runs: list[Run], banners: list[Event], gaps: list[tuple[float, float]
                 if settle(wanted, level.end):
                     wanted = None
             continue
+        if wanted and level.red and wanted.gone is not None and level.start - wanted.gone <= rules["blink"]:
+            wanted.gone = None  # they were only blinking when they turned red
         if wanted and settle(wanted, level.start):
             wanted = None
         if level.red:
@@ -199,7 +226,7 @@ def _stars(runs: list[Run], banners: list[Event], gaps: list[tuple[float, float]
             ends.clear()
             wanted = old
         elif wanted is None:
-            wanted = _Wanted(level.start, level.count, level.count, level.end)
+            wanted = _Wanted(level.start, level.count, level.count, level.end, None, level.looks, level.hollow)
             before = max((r.end for r in runs if r.end < level.start), default=None)
             if before is None or any(before <= a and b <= level.start + 0.001 for a, b in gaps):
                 continue  # the recording starts, or goes on after a hole, with the stars already there
@@ -229,6 +256,7 @@ def _stars(runs: list[Run], banners: list[Event], gaps: list[tuple[float, float]
             wanted.level = level.count  # a real drop; a short one is a star we failed to read
         wanted.top = max(wanted.top, level.count)
         wanted.gone, wanted.last_seen = None, level.end
+        wanted.looks, wanted.hollow = wanted.looks + level.looks, wanted.hollow + level.hollow
     if wanted:
         settle(wanted, wanted.last_seen + 0.001 if wanted.gone is None else wanted.gone)
     return events
@@ -265,8 +293,8 @@ def _reported_without_words(events: list[Event], runs: list[Run], rules: dict) -
     told = [e.start for e in events if e.name == "crime_reported"]
     starts = [e for e in events if e.name == "wanted_start"]
     for start in starts:
-        first = next((r for r in runs if r.kind == "stars" and r.start == start.start), None)
-        if first is None or not first.value.endswith("hollow"):
+        first = [r for r in runs if r.kind == "stars" and r.value != "0" and 0 <= r.start - start.start <= 2]
+        if sum(r.looks if r.value.endswith("hollow") else -r.looks for r in first) <= 0:
             continue
         near = next((e for e in events if e.name == "crime_reported" and abs(e.start - start.start) <= 5), None)
         proof = Proof("screen", "a hollow star appeared", start.start, 0.8)
