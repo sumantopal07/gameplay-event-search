@@ -1,0 +1,34 @@
+# Searches for the pretend recording made by "gsearch demo". Copy this file for your own recordings.
+# answers: every clip that would be right. No answers = it never happened, and "no match" is the right reply.
+
+[[search]]
+say = "someone called the cops, then I lost them"
+answers = [{ recording = "demo", start = 4, end = 45 }]
+
+[[search]]
+say = "lost the cops, then went up to six stars"
+answers = [{ recording = "demo", start = 146, end = 218 }]
+
+[[search]]
+say = "police chase that ended with me getting busted"
+answers = [{ recording = "demo", start = 69, end = 106 }]
+
+[[search]]
+say = "got wasted with six stars"
+answers = [{ recording = "demo", start = 222, end = 240 }]
+
+[[search]]
+say = "failed the mission"
+answers = [{ recording = "demo", start = 170, end = 192 }]
+
+[[search]]
+say = "got wanted again right after losing the cops"
+
+[[search]]
+say = "busted right after getting wasted"
+
+[[search]]
+say = "failed the mission during a police chase"
+
+[[search]]
+say = "got busted with five stars"
