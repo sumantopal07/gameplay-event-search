@@ -8,8 +8,6 @@ import logging
 import sys
 from pathlib import Path
 
-VIDEO = {".mp4", ".webm", ".mov", ".mkv", ".m4v"}
-
 
 def main(arguments: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.ERROR)
@@ -124,19 +122,9 @@ def _index(db, files: list[Path], model="auto") -> list[int]:
 
 
 def _add(options) -> int:
-    from . import db
+    from . import db, media
 
-    files = []
-    for name in options.files:
-        path = Path(name).expanduser()
-        if path.is_dir():
-            files += sorted(f for f in path.iterdir() if f.suffix.lower() in VIDEO)
-        elif path.is_file():
-            files.append(path)
-        else:
-            raise FileNotFoundError(f"There is no file or folder at {path}")
-    if not files:
-        raise ValueError("There are no videos in that folder")
+    files = [file for name in options.files for file in media.videos(name)]
     with db.connect() as c:
         done = _index(c, files)
     return 0 if len(done) == len(files) else 1

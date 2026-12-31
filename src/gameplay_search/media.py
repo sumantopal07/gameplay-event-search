@@ -18,11 +18,46 @@ from pathlib import Path
 import numpy as np
 
 FRAME = (1280, 720)  # every screen position in a profile is measured on a frame this size
+VIDEO = {".mp4", ".webm", ".mov", ".mkv", ".m4v"}
 HDR_WHITE = 280.0  # nits. This and the soft end below give what the PS5 itself puts in a normal screenshot
 
 
 class MediaError(RuntimeError):
     pass
+
+
+def no_access(path: str | Path) -> MediaError:
+    return MediaError(
+        f"This computer does not let the program read {path}. On a Mac, allow it under System Settings, "
+        "Privacy & Security, Files and Folders, for the app you started the program in (for example Terminal)."
+    )
+
+
+def videos(path: str | Path) -> list[Path]:
+    """The file itself, or every video in a folder."""
+    path = Path(path).expanduser()
+    try:
+        if path.is_dir():
+            # On pen drives macOS leaves small hidden files with names like "._clip.webm" next to the real ones.
+            found = sorted(f for f in path.iterdir() if f.suffix.lower() in VIDEO and not f.name.startswith("."))
+            if not found:
+                raise MediaError(f"There are no videos in {path}")
+            return found
+        if path.is_file():
+            return [path]
+    except PermissionError:
+        raise no_access(path) from None
+    raise MediaError(f"There is no file or folder at {path}")
+
+
+def missing(path: str | Path) -> str:
+    """Why a recording cannot be opened now. Empty when it can."""
+    path = Path(path)
+    if path.is_file():
+        return ""
+    if path.parts[1:2] == ("Volumes",) and len(path.parts) > 3 and not Path(*path.parts[:3]).exists():
+        return f"Plug in “{path.parts[2]}” to watch this recording or cut clips from it."
+    return "The file is no longer where it was. Add it again from its new place."
 
 
 @cache
@@ -201,10 +236,13 @@ def fingerprint(path: str | Path) -> str:
     size = path.stat().st_size
     digest = hashlib.sha256(str(size).encode())
     block, pieces = 1 << 20, 16
-    with path.open("rb") as file:
-        for i in range(pieces):
-            file.seek(max(0, (size - block) * i // (pieces - 1)))
-            digest.update(file.read(block))
+    try:
+        with path.open("rb") as file:
+            for i in range(pieces):
+                file.seek(max(0, (size - block) * i // (pieces - 1)))
+                digest.update(file.read(block))
+    except PermissionError:
+        raise no_access(path) from None
     return digest.hexdigest()
 
 

@@ -45,8 +45,9 @@ class Indexer:
         profile: Profile | None = None,
         model: VideoModel | None | str = "auto",
         say: Callable[[str], None] = print,
+        progress: Callable[[str], None] = lambda text: None,
     ):
-        self.db, self.profile, self.say = db, profile or load(), say
+        self.db, self.profile, self.say, self.progress = db, profile or load(), say, progress
         self.model = choose(settings()) if model == "auto" else model
         self.calls: list[dict] = []
         self.eyes = Eyes(self.model, self.profile, lambda **call: self.calls.append(call)) if self.model else None
@@ -193,7 +194,11 @@ class Indexer:
         motion, holes = MotionMeter(), [tuple(g) for g in row["gaps"]]
 
         def frames():
+            told = part["starts"]
             for t, frame in media.frames(row["path"], part["starts"], part["ends"], FAST):
+                if t - told >= 10:
+                    told = t
+                    self.progress(f"Reading the screen, {_clock(t)} of {_clock(row['seconds'])}")
                 if any(a < t < b for a, b in holes):  # ffmpeg repeats the last picture there
                     continue
                 motion.add(t, frame)

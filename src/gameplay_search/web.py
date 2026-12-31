@@ -15,7 +15,7 @@ from pydantic import BaseModel
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from . import db as database
-from . import media, publish, youtube
+from . import media, picker, publish, youtube
 from .config import settings
 from .indexer import Indexer
 from .profile import load
@@ -82,7 +82,7 @@ class Work:
         with self.lock:
             self.waiting.append((name, job))
             if self.now is None:
-                self.now = {"file": name, "step": "Starting"}
+                self.now, self.last_error = {"file": name, "step": "Starting"}, ""
                 threading.Thread(target=self._run, daemon=True).start()
 
     def _run(self) -> None:
@@ -94,17 +94,20 @@ class Work:
                 name, job = self.waiting.pop(0)
                 self.now = {"file": name, "step": "Starting"}
             try:
-                self.last_error = job(lambda text: self.now.update(step=text)) or ""
+                problem = job(lambda text: self.now.update(step=text))
             except Exception as bad:
                 if not isinstance(bad, (media.MediaError, VisionError, youtube.YouTubeError, publish.PostError)):
                     traceback.print_exc()
-                self.last_error = f"{name}: {bad}"
+                problem = str(bad) if name in str(bad) else f"{name}: {bad}"
+            if problem:  # of several files, every problem stays on the page
+                self.last_error = f"{self.last_error} {problem}".strip()
 
 
 def _index(path: str) -> Callable:
     def job(say: Callable[[str], None]) -> str:
         with database.connect() as db:
-            indexer = Indexer(db, say=say)
+            indexer = Indexer(db, say=say, progress=say)
+            say("Checking the file")
             return " ".join(indexer.index(indexer.add(path))["problems"])
 
     return job
@@ -193,9 +196,10 @@ def create() -> FastAPI:
             "from recordings r order by r.added_at desc"
         ).fetchall()
         for r in rows:
-            r["missing"] = not Path(r.pop("path")).is_file()
+            r["missing"] = media.missing(r.pop("path"))
         return {
             "recordings": rows,
+            "can_choose": picker.available(),
             "work": work.now,
             "waiting": len(work.waiting),
             "error": work.last_error,
@@ -319,13 +323,30 @@ def create() -> FastAPI:
         connection.execute("delete from labels where id = %s", [label])
         return {"removed": True}
 
+    def read(files: list[Path]) -> dict:
+        for file in map(Path.resolve, files):
+            work.add(file.name, _index(str(file)))
+        return {"started": len(files)}
+
     @app.post("/api/add", dependencies=[Depends(from_page)])
     def add(new: NewFile):
-        path = Path(new.path.strip().strip("'\"")).expanduser()
-        if not path.is_file():
-            raise HTTPException(400, f"There is no file at {path}")
-        work.add(path.name, _index(str(path)))
-        return {"started": True}
+        if not new.path.strip():
+            raise HTTPException(400, "The box is empty. Paste the path of a video or a folder into it first.")
+        return read(media.videos(new.path.strip().strip("'\"")))
+
+    @app.post("/api/choose", dependencies=[Depends(from_page)])
+    def choose_files():
+        """Opens the computer's own window for choosing files. Answers when somebody has chosen."""
+        return read(picker.choose())
+
+    @app.delete("/api/recordings/{number}", dependencies=[Depends(from_page)])
+    def forget(number: int, connection=Depends(db)):
+        """The video file itself stays."""
+        title, now = recording(connection, number)["title"], work.now
+        if now and Path(now["file"]).stem == title:
+            raise HTTPException(400, "This recording is being read right now. Remove it when that is done.")
+        connection.execute("delete from recordings where id = %s", [number])
+        return {"removed": True}
 
     # ---- posts for YouTube ------------------------------------------------------------------
 
@@ -336,7 +357,7 @@ def create() -> FastAPI:
             "where p.state <> 'dropped' order by p.state = 'uploaded', p.fun desc, p.id"
         ).fetchall()
         for r in rows:
-            r["missing"] = not Path(r.pop("path")).is_file()
+            r["missing"] = media.missing(r.pop("path"))
             del r["session"]
         return {"posts": rows, "channel": youtube.channel(), "can_connect": youtube.has_client()}
 
