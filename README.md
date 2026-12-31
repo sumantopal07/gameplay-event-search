@@ -17,8 +17,15 @@ It needs macOS 15 or newer, or Linux. If the connection breaks during setup, run
 Then your own recordings:
 
 ```sh
-uv run gsearch add ~/Movies/session.mp4      # a file, or a whole folder
 uv run gsearch web                           # opens the page at http://127.0.0.1:8321
+```
+
+Open "Recordings", press "Choose videos" and pick them. If a pen drive with PS5 recordings is plugged in, the window opens in the right folder. Leave the drive in afterwards, because clips are cut from the original files. The first time macOS asks whether Terminal may read the drive: say yes.
+
+The same without the page:
+
+```sh
+uv run gsearch add ~/Movies/session.mp4      # a file, or a whole folder
 uv run gsearch find lost the cops then crashed
 ```
 
