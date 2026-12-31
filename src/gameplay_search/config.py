@@ -67,7 +67,7 @@ def settings() -> Settings:
         gemini_model=get("GEMINI_MODEL", "gemini-3.5-flash-lite"),
         gemini_url=get("GEMINI_URL"),
         ollama_url=get("OLLAMA_URL", "http://localhost:11434").rstrip("/"),
-        ollama_model=get("OLLAMA_MODEL", "qwen3-vl:4b"),
+        ollama_model=get("OLLAMA_MODEL", "qwen3.5:4b"),
         embed_model=get("EMBED_MODEL"),
         max_usd_per_hour=float(get("MAX_USD_PER_HOUR", "1.0")),
         describe_scenes=get("DESCRIBE_SCENES", "yes").lower() in ("yes", "true", "1", "on"),

@@ -188,7 +188,7 @@ def doctor() -> list[tuple[bool, str, str]]:
     def model() -> str:
         found = vision.choose(settings())
         if found is None:
-            return "none set up. Nine of the 15 events still work. Add GEMINI_API_KEY to .env, or start Ollama"
+            return "none set up. Nine of the 15 events still work. Add GEMINI_API_KEY to .env, or run: gsearch model"
         return f"{found.name} ({'free, on this computer' if found.free else f'paid, limited to ${settings().max_usd_per_hour:.2f} per hour of footage'})"
 
     check("Video tools", lambda: media.ffmpeg())

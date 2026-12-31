@@ -27,6 +27,7 @@ from .vision import Clip, CloseLook, Eyes, Refused, VideoModel, VisionError, cho
 PART = 3600.0  # recordings longer than this are read in parts
 OVERLAP = 30.0  # each part starts this much early, so nothing is lost at the cut
 DESCRIBE = 300.0  # seconds of video in one request for descriptions
+DESCRIBE_FREE = 60.0  # a model on this computer sees few pictures at a time
 MENU = 1.6  # menus and the map thump and click this close to where they open and close
 
 
@@ -425,7 +426,7 @@ class Indexer:
 
     def _describe(self, row: dict) -> list[str]:
         version = f"{self.model.name}/{Eyes.SCENE_VERSION}/{embedder().name}"
-        length = DESCRIBE if not self.model.free else 60.0  # a local model sees few pictures at a time
+        length = DESCRIBE_FREE if self.model.free else DESCRIBE
         jobs, start, number = [], 0.0, 0
         done = {
             r["part"]
@@ -485,3 +486,17 @@ def _clock(seconds: float) -> str:
 
 
 clock = _clock
+
+
+def to_watch(db, model: VideoModel | None) -> set[int]:
+    """Recordings that this video model has not looked at from beginning to end."""
+    if model is None or not settings().describe_scenes:
+        return set()
+    length = DESCRIBE_FREE if model.free else DESCRIBE
+    rows = db.execute(
+        "select id from recordings r where seconds > 1 and ceil((seconds - 1) / %s) > "
+        "(select count(*) from jobs j where j.recording_id = r.id and j.stage = 'describe' and j.state = 'done' "
+        "and starts_with(j.version, %s))",
+        [length, f"{model.name}/{Eyes.SCENE_VERSION}/"],
+    ).fetchall()
+    return {r["id"] for r in rows}

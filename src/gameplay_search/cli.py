@@ -58,6 +58,7 @@ def main(arguments: list[str] | None = None) -> int:
     p = commands.add_parser("youtube", help="connect your YouTube channel")
     p.add_argument("what", choices=["connect", "status", "disconnect"])
     p.add_argument("file", nargs="?", help="the first time: the client file from Google Cloud")
+    commands.add_parser("model", help="set up the free video model: updates Ollama if needed, downloads it, tries it")
     commands.add_parser("demo", help="make a test recording, index it, score it and search it")
     p = commands.add_parser("remove", help="forget a recording (the video file stays)")
     p.add_argument("recording", type=int)
@@ -93,6 +94,12 @@ def _setup(_) -> int:
     for works, what, detail in results:
         print(f"{'ok ' if works else 'NO '} {what:18s} {detail}")
     return 0 if all(works for works, *_ in results) else 1
+
+
+def _model(_) -> None:
+    from . import local_model
+
+    print(f"{local_model.prepare(lambda text: print(f'  {text}', flush=True))} is ready")
 
 
 def _index(db, files: list[Path], model="auto") -> list[int]:
@@ -203,7 +210,8 @@ def _find(options) -> None:
         print(f"({answer.seconds:.2f} s)")
 
 
-def _web(options) -> None:
+def _web(options) -> int | None:
+    import socket
     import threading
     import webbrowser
 
@@ -212,6 +220,13 @@ def _web(options) -> None:
     from .web import create
 
     address = f"http://127.0.0.1:{options.port}"
+    with socket.socket() as door:
+        if door.connect_ex(("127.0.0.1", options.port)) == 0:
+            print(
+                f"Something already runs at {address}. If it is this program, stop it in its own window with Ctrl+C "
+                "and start it again here. Or use another door: gsearch web --port 8322"
+            )
+            return 1
     if not options.no_browser:
         threading.Timer(1.5, webbrowser.open, [address]).start()
     print(f"Open {address} (Ctrl+C stops it)")
@@ -422,6 +437,7 @@ def _remove(options) -> None:
 
 COMMANDS = {
     "setup": _setup,
+    "model": _model,
     "add": _add,
     "list": _list,
     "events": _events,

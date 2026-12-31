@@ -15,9 +15,9 @@ from pydantic import BaseModel
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from . import db as database
-from . import media, picker, publish, youtube
+from . import local_model, media, picker, publish, youtube
 from .config import settings
-from .indexer import Indexer
+from .indexer import Indexer, to_watch
 from .profile import load
 from .search import Result, Searcher
 from .vision import Eyes, VisionError, choose
@@ -153,10 +153,15 @@ def create() -> FastAPI:
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "testserver"])
     profile, cutting = load(), threading.Semaphore(2)
     work, online = Work(), Work()  # an upload does not have to wait until an hour of video is read
-    try:
-        model, trouble = choose(settings(), quick=True), ""
-    except VisionError as bad:
-        model, trouble = None, str(bad)
+    seen_by = {"model": None, "trouble": ""}  # the video model, and why there is none
+
+    def find_model() -> None:
+        try:
+            seen_by.update(model=choose(settings(), quick=True), trouble="")
+        except VisionError as bad:
+            seen_by.update(model=None, trouble=str(bad))
+
+    find_model()
 
     def db():
         with database.connect() as connection:
@@ -168,6 +173,7 @@ def create() -> FastAPI:
             raise HTTPException(403, "Open the page to do this")
 
     def searcher(connection) -> Searcher:
+        model = seen_by["model"]
         return Searcher(connection, profile, Eyes(model, profile) if model else None)
 
     def recording(connection, number: int) -> dict:
@@ -195,8 +201,11 @@ def create() -> FastAPI:
             "(select coalesce(sum(usd), 0) from model_calls c where c.recording_id = r.id) as usd "
             "from recordings r order by r.added_at desc"
         ).fetchall()
+        model = seen_by["model"]
+        unwatched = to_watch(connection, model)
         for r in rows:
             r["missing"] = media.missing(r.pop("path"))
+            r["unwatched"] = r["id"] in unwatched
         return {
             "recordings": rows,
             "can_choose": picker.available(),
@@ -207,7 +216,8 @@ def create() -> FastAPI:
             "online_error": online.last_error,
             "model": model.name if model else None,
             "free": bool(model and model.free),
-            "model_trouble": trouble,
+            "model_trouble": seen_by["trouble"],
+            "free_model": settings().ollama_model if settings().video_model in ("auto", "ollama") else "",
             "events": [
                 {
                     "name": e.name,
@@ -228,7 +238,7 @@ def create() -> FastAPI:
         found = searcher(connection).find(ask.sentence[:500])
         answer = found.as_dict()
         for result in answer["results"]:
-            result["will_check"] = model is not None and result["state"] != "confirmed"
+            result["will_check"] = seen_by["model"] is not None and result["state"] != "confirmed"
         for step in answer["plan"]["steps"]:
             step["titles"] = [profile.events[e].title for e in step["events"]]
         return answer
@@ -338,6 +348,29 @@ def create() -> FastAPI:
     def choose_files():
         """Opens the computer's own window for choosing files. Answers when somebody has chosen."""
         return read(picker.choose())
+
+    @app.post("/api/recordings/{number}/watch", dependencies=[Depends(from_page)])
+    def watch(number: int, connection=Depends(db)):
+        """Lets the video model look at a recording that was read without it. Nothing else is done again."""
+        row = recording(connection, number)
+        if seen_by["model"] is None:
+            raise HTTPException(400, "Set up the video model first")
+        if why := media.missing(row["path"]):
+            raise HTTPException(400, why)
+        return read([Path(row["path"])])
+
+    @app.post("/api/model", dependencies=[Depends(from_page)])
+    def set_up_model():
+        """The free one: updates Ollama with Homebrew when it is too old, downloads the model and tries it."""
+
+        def job(say: Callable[[str], None]) -> None:
+            try:
+                local_model.prepare(say)
+            finally:
+                find_model()
+
+        work.add("Video model", job)
+        return {"started": True}
 
     @app.delete("/api/recordings/{number}", dependencies=[Depends(from_page)])
     def forget(number: int, connection=Depends(db)):

@@ -63,6 +63,7 @@ class Answer:
     nearest: Result | None = None
     notes: list[str] = field(default_factory=list)
     seconds: float = 0.0
+    checked: bool = True  # False = nobody could look for it, which is not the same as "no match"
 
     def as_dict(self) -> dict:
         return asdict(self)
@@ -141,7 +142,7 @@ class Searcher:
         started = time.monotonic()
         plan = self._understand(sentence)
         notes = list(plan.notes)
-        results, nearest, message = [], None, ""
+        results, nearest, message, checked = [], None, "", False
         titles = {r["id"]: r for r in self.db.execute("select id, title, seconds, gaps from recordings").fetchall()}
         blocked = next(
             (
@@ -160,7 +161,7 @@ class Searcher:
             message = blocked.not_readable
         else:
             steps, links, found = self._candidates(plan, notes)
-            if steps:
+            if checked := bool(steps):
                 gaps = {i: [tuple(g) for g in r["gaps"]] for i, r in titles.items()}
                 good = chains(found, links, gaps) if all(found) else []
                 good = [c for c in good if not self._was_wrong(c, steps, links, titles)]
@@ -170,7 +171,15 @@ class Searcher:
             else:
                 message = notes.pop() if notes else "Nothing in that sentence can be checked."
         answer = Answer(
-            0, sentence.strip(), plan.as_dict(), results, message, nearest, notes, round(time.monotonic() - started, 3)
+            0,
+            sentence.strip(),
+            plan.as_dict(),
+            results,
+            message,
+            nearest,
+            notes,
+            round(time.monotonic() - started, 3),
+            checked,
         )
         answer.id = self.db.execute(
             "insert into searches (sentence, plan, answer, seconds) values (%s, %s, %s, %s) returning id",
@@ -196,7 +205,12 @@ class Searcher:
 
     def _candidates(self, plan: Plan, notes: list[str]) -> tuple[list[Step], list[Link], list[list[Moment]]]:
         """Candidates for every step. Steps nobody can check are left out, and we say so."""
-        described = self.db.execute("select exists (select from scenes) as yes").fetchone()["yes"]
+        looked = self.db.execute(
+            "select title, exists (select from scenes s where s.recording_id = r.id and s.kind = 'scene') as yes "
+            "from recordings r order by id"
+        ).fetchall()
+        blind = [r["title"] for r in looked if not r["yes"]]  # no video model has looked at the pictures of these
+        described = len(blind) < len(looked)
         steps, links, found = [], [], []
         carried: Link | None = None
         for i, step in enumerate(plan.steps):
@@ -206,15 +220,19 @@ class Searcher:
                 self._same_words(moments, step.words)
                 if step.describe and described:
                     self._prefer(moments, step.describe)
-            elif described:
-                moments = self._words(step.describe)
             else:
-                notes.append(
-                    f'"{step.words}" was not checked: the recordings have no descriptions yet. '
-                    "They need a video model (a Gemini key, or Ollama)."
-                )
-                carried = link or carried
-                continue
+                moments = self._words(step.describe)  # what was seen, and what was said
+                if described and blind:
+                    notes.append(f"The video model has not looked at these yet: {', '.join(blind)}.")
+                elif blind and moments:
+                    notes.append(f'"{step.words}" was only looked for in what people say, not in the picture.')
+                elif blind:  # never say "no match" about pictures that nobody looked at
+                    notes.append(
+                        f'"{step.words}" was not checked. Only a video model can see that, and none has looked at '
+                        "your recordings yet. You can set one up on the page Recordings."
+                    )
+                    carried = link or carried
+                    continue
             if steps:
                 links.append(link if carried is None else Link(link.kind, link.within + carried.within))
             carried = None
