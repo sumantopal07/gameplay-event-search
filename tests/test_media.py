@@ -1,6 +1,7 @@
 """Times have to be right to the frame, because everything else is built on them."""
 
 import subprocess
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -153,3 +154,28 @@ def test_long_recordings_are_read_in_parts(hours, parts):
     for (_, _, end), (start, own, _) in zip(cut, cut[1:]):
         assert own == end and start == own - 30
     assert all(end - own <= 3660 for _, own, end in cut)
+
+
+def test_a_folder_gives_its_videos(tmp_path):
+    for name in ("b.webm", "a.MP4", "._a.MP4", "notes.txt"):  # macOS leaves "._" files on pen drives
+        (tmp_path / name).write_bytes(b"x")
+    assert [f.name for f in media.videos(tmp_path)] == ["a.MP4", "b.webm"]
+    assert media.videos(tmp_path / "b.webm") == [tmp_path / "b.webm"]
+    (tmp_path / "empty").mkdir()
+    for wrong, says in (("empty", "no videos in"), ("nowhere.mp4", "no file or folder at")):
+        with pytest.raises(media.MediaError, match=says):
+            media.videos(tmp_path / wrong)
+
+
+def test_a_mac_that_does_not_let_us_in(tmp_path, monkeypatch):
+    def locked(*_):
+        raise PermissionError(1, "Operation not permitted")
+
+    monkeypatch.setattr(Path, "iterdir", locked)
+    with pytest.raises(media.MediaError, match="Privacy & Security"):
+        media.videos(tmp_path)
+    file = tmp_path / "a.mp4"
+    file.write_bytes(b"x")
+    monkeypatch.setattr(Path, "open", locked)
+    with pytest.raises(media.MediaError, match="Privacy & Security"):
+        media.fingerprint(file)

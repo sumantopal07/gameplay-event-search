@@ -85,6 +85,13 @@ def test_running_again_does_nothing_new(db, profile, recording, truth):
     assert events(db, number) == before and len(model.calls) == calls and said == []
 
 
+def test_it_says_how_far_it_is(db, profile, recording):
+    told = []
+    ix = Indexer(db, profile, None, lambda _: None, told.append)
+    ix.index(ix.add(recording))
+    assert told == [f"Reading the screen, 0:{s} of 0:40" for s in (10, 20, 30)]
+
+
 def test_it_carries_on_after_a_crash(db, profile, recording, truth, monkeypatch):
     ix = Indexer(db, profile, Pretend(truth), quiet)
     number = ix.add(recording)

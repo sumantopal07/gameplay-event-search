@@ -2,6 +2,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from gameplay_search import db as database
+from gameplay_search import picker
 from gameplay_search.indexer import Indexer
 from gameplay_search.web import create
 
@@ -84,17 +85,72 @@ def test_wrong_input_gets_a_clear_answer(page):
 
 
 def test_adding_from_the_page(db, recording, settings, monkeypatch):
-    import time
-
     settings(VIDEO_MODEL="none")
     client = TestClient(create())
-    assert client.post("/api/add", json={"path": f'"{recording}"'}, headers=OURS).json() == {"started": True}
+    assert client.post("/api/add", json={"path": f'"{recording}"'}, headers=OURS).json() == {"started": 1}
+    state = _wait(client)
+    assert state["error"] == "" and state["recordings"][0]["events"] >= 6
+
+
+def _wait(client) -> dict:
+    import time
+
     for _ in range(600):
         state = client.get("/api/state").json()
         if state["work"] is None:
-            break
+            return state
         time.sleep(0.1)
+    raise AssertionError("still busy")
+
+
+def test_choosing_files_in_the_window(db, recording, settings, monkeypatch):
+    settings(VIDEO_MODEL="none")
+    client, answers = TestClient(create()), [[], [recording]]
+    monkeypatch.setattr(picker, "choose", lambda: answers.pop(0))
+    assert client.post("/api/choose").status_code == 403  # only our own page may open windows
+    assert client.post("/api/choose", headers=OURS).json() == {"started": 0}  # Cancel
+    assert _wait(client)["recordings"] == []
+    assert client.post("/api/choose", headers=OURS).json() == {"started": 1}
+    state = _wait(client)
     assert state["error"] == "" and state["recordings"][0]["events"] >= 6
+
+
+def test_the_button_is_only_there_where_a_window_can_open(page, monkeypatch):
+    monkeypatch.setattr(picker, "available", lambda: False)
+    assert page.get("/api/state").json()["can_choose"] is False
+    monkeypatch.setattr(picker, "available", lambda: True)
+    assert page.get("/api/state").json()["can_choose"] is True
+
+
+def test_a_folder_and_an_empty_box(db, recording, settings, tmp_path):
+    settings(VIDEO_MODEL="none")
+    client = TestClient(create())
+    empty = client.post("/api/add", json={"path": " "}, headers=OURS)
+    assert empty.status_code == 400 and empty.json()["detail"].startswith("The box is empty")
+    (tmp_path / "a.mp4").symlink_to(recording)
+    (tmp_path / "._a.mp4").write_bytes(b"what macOS leaves on pen drives")
+    for name in ("broken.mp4", "worse.webm"):
+        (tmp_path / name).write_bytes(b"not a video")
+    assert client.post("/api/add", json={"path": str(tmp_path)}, headers=OURS).json() == {"started": 3}
+    state = _wait(client)
+    assert len(state["recordings"]) == 1
+    assert "broken.mp4" in state["error"] and "worse.webm" in state["error"] and "._a" not in state["error"]
+
+
+def test_removing_a_recording_keeps_the_file(page, db, recording):
+    (r,) = page.get("/api/state").json()["recordings"]
+    assert page.delete(f"/api/recordings/{r['id']}").status_code == 403
+    assert page.delete(f"/api/recordings/{r['id']}", headers=OURS).json() == {"removed": True}
+    assert page.get("/api/state").json()["recordings"] == [] and recording.is_file()
+    assert page.delete(f"/api/recordings/{r['id']}", headers=OURS).status_code == 404
+
+
+def test_what_the_page_says_about_an_unplugged_drive(page, db):
+    db.execute("update recordings set path = '/Volumes/No such stick/PS5/clip.webm'")
+    (r,) = page.get("/api/state").json()["recordings"]
+    assert r["missing"].startswith("Plug in “No such stick”")
+    db.execute("update recordings set path = '/moved/clip.webm'")
+    assert "no longer where it was" in page.get("/api/state").json()["recordings"][0]["missing"]
 
 
 def test_a_result_is_checked_by_the_video_model(db, profile, recording, settings, server):
