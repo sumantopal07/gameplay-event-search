@@ -79,6 +79,8 @@ h1 { font-size: 30px; line-height: 1.2; margin: 14px 0 6px; font-weight: 700; }
 .row { padding: 22px 0; border-bottom: 2px solid var(--road); }
 .row h2 { margin: 0; font-size: 20px; overflow-wrap: anywhere; }
 .row .acts { margin-top: 10px; }
+.diamond.open { background: var(--paper); box-shadow: 0 0 0 5px var(--paper); } .diamond.open span { font-size: 19px; }
+.eyes { margin: 26px 0 34px; padding: 18px 22px 8px; background: var(--paper); border-radius: 12px; } .eyes p { margin: 0 0 14px; max-width: 70ch; } .eyes .note { margin: 12px 0 8px; }
 .reading { margin: 22px 0 0; padding: 12px 16px 9px; border-left: 5px solid var(--sign); background: var(--paper); border-radius: 0 8px 8px 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .paste { margin-top: 14px; } .paste summary { cursor: pointer; color: var(--route); }
 .addfile { display: flex; gap: 12px; margin: 18px 0 6px; flex-wrap: wrap; }
@@ -210,7 +212,7 @@ async function find(sentence) {
     const a = await ask("/api/search", { sentence });
     if (mine !== turn) return;
     const notes = a.notes.map(n => `<p class="note">${safe(n)}</p>`).join("");
-    out.innerHTML = understood(a) + notes + (a.results.length ? "" : nothing(a.message)) + '<div id="hits"></div>';
+    out.innerHTML = understood(a) + notes + (a.results.length ? "" : nothing(a.message, a.checked === false)) + '<div id="hits"></div>';
     a.results.forEach((r, i) => $("#hits").append(hit(a, r, i)));
     if (!a.results.length && a.nearest) { $("#hits").append(hit(a, a.nearest, -1)); }
     button.disabled = false;                       // the clips are here; checking them goes on meanwhile
@@ -221,7 +223,7 @@ async function find(sentence) {
   finally { button.disabled = false; }
 }
 
-const nothing = text => `<div class="none"><div class="diamond" aria-hidden="true"><span>No<br>match</span></div><p>${safe(text)}</p></div>`;
+const nothing = (text, unchecked) => `<div class="none"><div class="diamond${unchecked ? " open" : ""}" aria-hidden="true"><span>${unchecked ? "Not<br>checked" : "No<br>match"}</span></div><p>${safe(text)}</p></div>`;
 const says = { match: "Match", possible: "Possible match", confirmed: "Confirmed", rejected: "Thrown out", checking: "Checking the clip" };
 
 function hit(a, r, i) {
@@ -278,7 +280,7 @@ function pageRecordings() {
     <p class="note">In Finder, hold Option and right-click the file or the folder, then choose “Copy as Pathname”.</p>`;
   view.innerHTML = `<h1>Recordings</h1>${world.can_choose ? `<div class="acts"><button class="go choose">Choose videos</button></div>
     <p class="note">Keep the pen drive plugged in: clips are cut from the original videos.</p>
-    <details class="paste"><summary>Paste a path instead</summary>${paste}</details>` : paste}<div id="said"></div><div id="now" role="status"></div><div id="rows"></div>`;
+    <details class="paste"><summary>Paste a path instead</summary>${paste}</details>` : paste}<div id="eyes"></div><div id="said"></div><div id="now" role="status"></div><div id="rows"></div>`;
   $(".addfile").onsubmit = async e => {
     e.preventDefault();
     try { await ask("/api/add", { path: $("#path").value }); $("#path").value = ""; tell(""); refresh(); } catch (bad) { tell(bad.message); }
@@ -294,17 +296,29 @@ function pageRecordings() {
     refresh();
   };
   view.onclick = async e => {
-    const b = e.target.closest(".forget");
+    const watch = e.target.closest(".watch"), setup = e.target.closest(".setup"), b = e.target.closest(".forget");
+    if (watch || setup) {
+      (watch || setup).disabled = true;
+      try { await ask(watch ? `/api/recordings/${watch.dataset.id}/watch` : "/api/model", null); tell(""); refresh(); }
+      catch (bad) { tell(bad.message); (watch || setup).disabled = false; }
+      return;
+    }
     if (!b) return;
     if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = "Remove it? The video file stays"; return; }
     try { await ask(`/api/recordings/${b.dataset.id}`, undefined, "DELETE"); tell(""); refresh(); } catch (bad) { tell(bad.message); }
   };
+  drawEyes();
   drawRows();
   drawNow();
 }
 function drawNow() {
   const at = $("#now"), w = world.work;
   if (at) at.innerHTML = w ? `<p class="reading"><b>${safe(w.file)}</b><br>${safe(w.step)}${world.waiting ? `. ${plural(world.waiting, "more video")} after this` : ""}</p>` : "";
+}
+function drawEyes() {
+  const at = $("#eyes"), busy = world.work && world.work.file === "Video model";
+  if (at) at.innerHTML = world.model || !world.free_model || busy ? "" : `<section class="eyes"><p><b>The program cannot see yet.</b> It reads the stars, the words on the screen and the sound. With a video model you can also search for things like “white boat”.</p>
+    <div class="acts"><button class="go setup">Set up the free video model</button></div><p class="note">This updates Ollama with Homebrew if it is too old, and downloads ${safe(world.free_model)}, a few GB. Your videos stay on this computer.</p></section>`;
 }
 const beingRead = r => world.work && world.work.file.replace(/\.\w+$/, "") === r.title;
 function drawRows() {
@@ -313,7 +327,7 @@ function drawRows() {
   rows.innerHTML = (world.error ? `<p class="warn">${safe(world.error)}</p>` : "") + (world.recordings.map(r => `<section class="row"><h2>${safe(r.title)}</h2>
     <p class="when">${clock(r.seconds)}, ${beingRead(r) ? "being read now" : plural(r.events, "event")}${r.labels ? `, ${plural(r.labels, "label")}` : ""}${r.usd ? `, $${r.usd.toFixed(2)} spent on the video model` : ""}</p>
     ${r.missing ? `<p class="warn">${safe(r.missing)}</p>` : ""}${r.warnings.map(w => `<p class="warn">${safe(w)}</p>`).join("")}
-    <div class="strip" data-id="${r.id}"></div><div class="acts"><a href="#/label/${r.id}">Label it by hand</a><button class="forget" data-id="${r.id}">Remove</button></div></section>`).join("") || (world.work ? "" : '<p class="plan">Nothing here yet.</p>'));
+    <div class="strip" data-id="${r.id}"></div><div class="acts">${r.unwatched && !r.missing && !beingRead(r) ? `<button class="watch" data-id="${r.id}">Let the video model watch it</button>` : ""}<a href="#/label/${r.id}">Label it by hand</a><button class="forget" data-id="${r.id}">Remove</button></div></section>`).join("") || (world.work ? "" : '<p class="plan">Nothing here yet.</p>'));
   for (const s of rows.querySelectorAll(".strip")) { delete lines[s.dataset.id]; strip(s, s.dataset.id).catch(() => {}); }
 }
 
@@ -459,7 +473,7 @@ function card(p) {
 }
 
 // ---- keeping the page up to date ----
-const listed = () => JSON.stringify([world.recordings.map(r => [r.id, r.events, r.missing]), world.error, world.work && world.work.file]);
+const listed = () => JSON.stringify([world.recordings.map(r => [r.id, r.events, r.missing, r.unwatched]), world.model, world.error, world.work && world.work.file]);
 async function refresh() {
   clearTimeout(watching);
   try {
@@ -467,7 +481,7 @@ async function refresh() {
     world = await ask("/api/state");
     const w = world.work || world.online;
     $("#status").textContent = w ? `${w.file}: ${w.step}` : world.model_trouble || (world.model ? `Video model: ${world.model}` : "No video model: only what the screen and the sound show");
-    if (before !== listed()) drawRows();
+    if (before !== listed()) { drawRows(); drawEyes(); }
     drawNow();
     if ($("#posts")) {
       if (was || w) await drawPosts();
