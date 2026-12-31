@@ -79,6 +79,8 @@ h1 { font-size: 30px; line-height: 1.2; margin: 14px 0 6px; font-weight: 700; }
 .row { padding: 22px 0; border-bottom: 2px solid var(--road); }
 .row h2 { margin: 0; font-size: 20px; overflow-wrap: anywhere; }
 .row .acts { margin-top: 10px; }
+.reading { margin: 22px 0 0; padding: 12px 16px 9px; border-left: 5px solid var(--sign); background: var(--paper); border-radius: 0 8px 8px 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.paste { margin-top: 14px; } .paste summary { cursor: pointer; color: var(--route); }
 .addfile { display: flex; gap: 12px; margin: 18px 0 6px; flex-wrap: wrap; }
 .addfile input { flex: 1 1 340px; border: 2px solid var(--road); border-radius: 8px; padding: 10px 14px 7px; background: var(--paper); }
 .addfile button { background: var(--sign); border: 0; color: #fff; font-weight: 700; border-radius: 8px; padding: 11px 20px 8px; cursor: pointer; }
@@ -272,23 +274,46 @@ async function check(a, i) {
 
 // ---- recordings ----
 function pageRecordings() {
-  view.innerHTML = `<h1>Recordings</h1>
-    <form class="addfile"><input id="path" aria-label="Where the video file is" placeholder="/Users/you/Movies/session.mp4" autocomplete="off"><button>Add recording</button></form>
-    <p class="note">In Finder, hold Option and right-click the file, then choose “Copy as Pathname”.</p><div id="said"></div><div id="rows"></div>`;
-  $(".addfile").addEventListener("submit", async e => {
+  const paste = `<form class="addfile"><input id="path" aria-label="Where the video file or the folder is" placeholder="/Users/you/Movies/session.mp4" autocomplete="off"><button>Add recording</button></form>
+    <p class="note">In Finder, hold Option and right-click the file or the folder, then choose “Copy as Pathname”.</p>`;
+  view.innerHTML = `<h1>Recordings</h1>${world.can_choose ? `<div class="acts"><button class="go choose">Choose videos</button></div>
+    <p class="note">Keep the pen drive plugged in: clips are cut from the original videos.</p>
+    <details class="paste"><summary>Paste a path instead</summary>${paste}</details>` : paste}<div id="said"></div><div id="now" role="status"></div><div id="rows"></div>`;
+  $(".addfile").onsubmit = async e => {
     e.preventDefault();
-    try { await ask("/api/add", { path: $("#path").value }); $("#path").value = ""; $("#said").innerHTML = ""; refresh(); }
-    catch (bad) { $("#said").innerHTML = `<p class="warn">${safe(bad.message)}</p>`; }
-  });
+    try { await ask("/api/add", { path: $("#path").value }); $("#path").value = ""; tell(""); refresh(); } catch (bad) { tell(bad.message); }
+  };
+  const choose = $(".choose");
+  if (choose) choose.onclick = async () => {
+    choose.disabled = true;
+    tell("");
+    choose.textContent = "Choose them in the window that opened";
+    try { await ask("/api/choose", null); } catch (bad) { tell(bad.message); }
+    choose.textContent = "Choose videos";
+    choose.disabled = false;
+    refresh();
+  };
+  view.onclick = async e => {
+    const b = e.target.closest(".forget");
+    if (!b) return;
+    if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = "Remove it? The video file stays"; return; }
+    try { await ask(`/api/recordings/${b.dataset.id}`, undefined, "DELETE"); tell(""); refresh(); } catch (bad) { tell(bad.message); }
+  };
   drawRows();
+  drawNow();
 }
+function drawNow() {
+  const at = $("#now"), w = world.work;
+  if (at) at.innerHTML = w ? `<p class="reading"><b>${safe(w.file)}</b><br>${safe(w.step)}${world.waiting ? `. ${plural(world.waiting, "more video")} after this` : ""}</p>` : "";
+}
+const beingRead = r => world.work && world.work.file.replace(/\.\w+$/, "") === r.title;
 function drawRows() {
   const rows = $("#rows");
   if (!rows) return;
   rows.innerHTML = (world.error ? `<p class="warn">${safe(world.error)}</p>` : "") + (world.recordings.map(r => `<section class="row"><h2>${safe(r.title)}</h2>
-    <p class="when">${clock(r.seconds)}, ${plural(r.events, "event")}, ${plural(r.labels, "label")}${r.usd ? `, $${r.usd.toFixed(2)} spent on the video model` : ""}</p>
-    ${r.missing ? '<p class="warn">The file is no longer where it was. Add it again from its new place.</p>' : ""}${r.warnings.map(w => `<p class="warn">${safe(w)}</p>`).join("")}
-    <div class="strip" data-id="${r.id}"></div><div class="acts"><a href="#/label/${r.id}">Label it by hand</a></div></section>`).join("") || '<p class="plan">Nothing here yet.</p>');
+    <p class="when">${clock(r.seconds)}, ${beingRead(r) ? "being read now" : plural(r.events, "event")}${r.labels ? `, ${plural(r.labels, "label")}` : ""}${r.usd ? `, $${r.usd.toFixed(2)} spent on the video model` : ""}</p>
+    ${r.missing ? `<p class="warn">${safe(r.missing)}</p>` : ""}${r.warnings.map(w => `<p class="warn">${safe(w)}</p>`).join("")}
+    <div class="strip" data-id="${r.id}"></div><div class="acts"><a href="#/label/${r.id}">Label it by hand</a><button class="forget" data-id="${r.id}">Remove</button></div></section>`).join("") || (world.work ? "" : '<p class="plan">Nothing here yet.</p>'));
   for (const s of rows.querySelectorAll(".strip")) { delete lines[s.dataset.id]; strip(s, s.dataset.id).catch(() => {}); }
 }
 
@@ -405,7 +430,7 @@ function card(p) {
       <div class="field"><label class="of" for="d${p.id}">Description</label><textarea class="text" id="d${p.id}" rows="7">${safe(p.description)}</textarea></div>
       <div class="field"><label class="of" for="g${p.id}">Tags</label><input class="tags" id="g${p.id}" value="${safe(p.tags.join(", "))}"></div>
       <div class="field"><label class="of" for="w${p.id}">Who can see it</label><select class="who" id="w${p.id}">${Object.entries(who).map(([k, v]) => `<option value="${k}" ${k === p.privacy ? "selected" : ""}>${v}</option>`).join("")}</select></div>
-      ${p.missing ? '<p class="warn">The recording is no longer where it was. Add it again from its new place.</p>' : ""}
+      ${p.missing ? `<p class="warn">${safe(p.missing)}</p>` : ""}
       <div class="acts"><button class="go up" ${!channel || busy || p.missing ? "disabled" : ""}>${busy ? "Uploading" : `Upload to ${safe(channel ? channel.handle || channel.title : "YouTube")}`}</button>
       <a href="${clip}" download="${file}.mp4">Save clip</a><a class="pic" href="${picture(p.thumbnail)}" download="${file}.jpg">Save thumbnail</a><button class="drop">Drop it</button></div>
       <p class="note say">${channel ? "" : "Connect your channel to upload from here."}</p>${p.note ? `<p class="warn">${safe(p.note)}</p>` : ""}</div>`;
@@ -434,14 +459,16 @@ function card(p) {
 }
 
 // ---- keeping the page up to date ----
+const listed = () => JSON.stringify([world.recordings.map(r => [r.id, r.events, r.missing]), world.error, world.work && world.work.file]);
 async function refresh() {
   clearTimeout(watching);
   try {
-    const before = world.recordings.map(r => r.id + ":" + r.events).join(), was = world.work || world.online;
+    const before = listed(), was = world.work || world.online;
     world = await ask("/api/state");
     const w = world.work || world.online;
     $("#status").textContent = w ? `${w.file}: ${w.step}` : world.model_trouble || (world.model ? `Video model: ${world.model}` : "No video model: only what the screen and the sound show");
-    if (before !== world.recordings.map(r => r.id + ":" + r.events).join() || world.error) drawRows();
+    if (before !== listed()) drawRows();
+    drawNow();
     if ($("#posts")) {
       if (was || w) await drawPosts();
       if (was && !w) tell(world.error || world.online_error);
@@ -460,6 +487,7 @@ async function go() {
   else pageFind();
 }
 addEventListener("hashchange", go);
+addEventListener("focus", refresh);  // somebody may have plugged in the pen drive meanwhile
 refresh().then(go);
 </script>
 </body>
