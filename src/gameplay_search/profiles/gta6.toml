@@ -1,0 +1,274 @@
+# Everything the program knows about GTA 6 lives here. Another game = another file like this one.
+# Screen positions are pixels of a 1280x720 frame: [left, top, right, bottom].
+
+name = "gta6"
+title = "Grand Theft Auto VI"
+
+[stars]
+box = [1104, 8, 1272, 56]
+slots = 6
+first = [144.0, 21.3]     # centre of the rightmost star, inside the box; stars fill right to left
+pitch = 24.0              # distance between two stars
+min_match = 0.66          # real lit stars score 0.76 or more, everything else 0.58 or less
+min_match_hollow = 0.58   # real hollow stars score 0.68 or more, everything else 0.42 or less
+min_match_red = 0.68      # real red stars score 0.74 or more
+grey_to = 112             # up to this brightness a star is grey
+white_from = 152          # from this brightness it is white; in between, the rest of the recording decides
+# white = the police see you; grey = on their way, or looking for you (then it blinks);
+# red = they lost you but still know you; hollow = a crime was reported, nobody knows by whom
+
+[rules]
+steady = 3                # this many checks in a row must agree
+come_back = 20.0          # stars that vanish and return within this many seconds never ended
+chase_min = 10.0          # solid white stars for this long = a police chase
+chase_join = 15.0         # hiding for less than this is still the same chase
+pause_max = 600.0         # the same two or more stars back after a pause this long are the old wanted level
+banner_join = 3.0         # the same banner seen again within this many seconds is one banner
+end_near_banner = 8.0     # stars lost this close to Busted or Wasted were not escaped
+
+[[text]]                  # big words in the middle of the screen
+name = "banner"
+box = [320, 259, 960, 446]
+min_height = 28
+only_on_dark_red_or_blue = true   # Busted comes on a blue picture, Wasted and Failed on a red one; in missions on black
+[text.words]              # other languages can be added next to the English words
+busted = ["busted", "被捕"]
+wasted = ["wasted", "死亡"]
+mission_failed = ["failed"]
+
+[[text]]                  # small notes on the right
+name = "note"
+box = [1024, 238, 1280, 360]
+min_height = 8
+[text.words]
+crime_reported = ["crime reported", "犯罪行为已被上报"]
+[text.signs]              # not events themselves, but the game telling us where to look closely
+crash = ["engine damaged", "引擎受损"]     # comes up about a second after a heavy crash
+
+# Sounds that are worth a closer look. Names on the left are the sound model's own labels.
+[sounds]
+"Gunshot, gunfire" = { hint = "shootout", from = 0.25 }
+"Machine gun" = { hint = "shootout", from = 0.20 }
+"Fusillade" = { hint = "shootout", from = 0.20 }
+"Explosion" = { hint = "explosion", from = 0.25 }
+"Boom" = { hint = "explosion", from = 0.25 }
+"Smash, crash" = { hint = "crash", from = 0.12 }
+"Breaking" = { hint = "crash", from = 0.20 }
+"Shatter" = { hint = "crash", from = 0.20 }
+"Tire squeal" = { hint = "crash", from = 0.30 }
+"Skidding" = { hint = "crash", from = 0.30 }
+"Splash, splatter" = { hint = "water_landing", from = 0.25 }
+
+# ---- the 15 things that can be searched for ------------------------------------------------
+# say     = ways people type it (regular expressions, matched on lower-case text)
+# before / after = seconds added to the clip on each side
+# within  = how far off a time may be and still count as right when we score ourselves
+
+[[events]]
+name = "crime_reported"
+title = "Crime reported"
+from = "screen"
+before = 8
+after = 4
+within = 1
+say = [
+  'crimes? (?:was |were |is |got |gets |has been |being )?reported',
+  'report(?:s|ed|ing)? (?:the |a |my )?crimes?',
+  '(?:someone|somebody|a witness|witness(?:es)?|people|they|he|she) (?:call(?:s|ed)?|phoned|ratted|snitched)(?: (?:the )?(?:cops|police))?(?: on me)?',
+  'call(?:s|ed) the (?:cops|police)',
+  'snitch(?:ed|es)?(?: on me)?',
+]
+
+[[events]]
+name = "wanted_start"
+title = "Wanted level started"
+from = "screen"
+before = 8
+after = 4
+within = 1
+say = [
+  '(?:got|get|gets|getting|became|become|becoming|am|was|is) (?:a )?wanted(?: level)?',
+  'wanted level (?:start(?:s|ed)?|begin|begins|began|appear(?:s|ed)?)',
+  '(?:got|get|gets|getting|gained|earned) (?:a |my |the |an? |another )?(?:first )?(?:wanted )?stars?',
+  'first (?:wanted )?star',
+  '(?:cops|police) (?:start(?:s|ed)?|begin|began) (?:to )?(?:chas\w+|follow\w*|com(?:e|ing))(?: me| after me)?',
+  'wanted level',
+]
+
+[[events]]
+name = "wanted_up"
+title = "Wanted level went up"
+from = "screen"
+before = 6
+after = 4
+within = 1
+say = [
+  '(?:wanted level|stars?|heat) (?:went|goes|going|go|gone) up',
+  '(?:wanted level|stars?|heat) (?:increas\w+|ris(?:es|ing)|rose|climb\w*)',
+  '(?:more|extra|another|additional) (?:wanted )?stars?',
+  '(?:higher|bigger) wanted level',
+]
+
+[[events]]
+name = "wanted_end"
+title = "Wanted level cleared"
+from = "screen"
+before = 10
+after = 4
+within = 1
+say = [
+  '(?:wanted level|stars?|heat)(?: is| was| got| were)? (?:clear\w*|gone|ended|ends|over|went away|goes away|disappear\w*|vanish\w*|drop\w*|lost|removed)',
+  '(?:los(?:e|es|t|ing)|clear(?:s|ed|ing)?|drop(?:s|ped|ping)?|got rid of|get rid of) (?:the |my |all |all my |all the |a |an? )?(?:\w+[- ]stars? )?(?:wanted level|wanted stars?|stars?)',
+  'no longer wanted',
+]
+
+[[events]]
+name = "busted"
+title = "Busted"
+from = "screen"
+before = 10
+after = 4
+within = 1
+say = [
+  'busted', 'arrest(?:ed|s)?', '(?:hand)?cuffed',
+  '(?:got|get|gets|was|getting) caught(?: by (?:the )?(?:cops|police))?',
+  'caught by (?:the )?(?:cops|police)', 'surrender(?:ed|s)?', 'jail(?:ed)?',
+]
+
+[[events]]
+name = "wasted"
+title = "Wasted"
+from = "screen"
+before = 10
+after = 4
+within = 1
+say = [
+  'wasted', 'die[ds]?', 'dying', 'death', '(?:i|got|get|gets|getting|was|were) killed',
+  'killed me', '(?:i am|i m|im|i was|ended up|got) dead', 'gunned down', 'lost (?:my|a) life',
+]
+
+[[events]]
+name = "mission_passed"
+title = "Mission passed"
+from = "screen"
+before = 12
+after = 5
+within = 1
+not_readable = "GTA 6 shows no words on screen when a mission is passed, only a guitar riff, so this cannot be found yet."
+say = [
+  '(?:mission|job|heist)(?: (?:was|is|got))? (?:passed|completed?|done|finished|cleared|success\w*|accomplished)',
+  '(?:pass(?:ed|es|ing)?|complet(?:ed|es|ing)|finish(?:ed|es|ing)?|beat|won) (?:the |a |my |that )?(?:mission|job|heist)',
+]
+
+[[events]]
+name = "mission_failed"
+title = "Mission failed"
+from = "screen"
+before = 12
+after = 5
+within = 1
+say = [
+  '(?:mission|job|heist)(?: (?:was|is|got|has))? fail(?:ed|s|ure)?',
+  'fail(?:ed|s|ing)? (?:the |a |my |that )?(?:mission|job|heist)',
+  'blew the (?:mission|job|heist)', 'failed',
+]
+
+[[events]]
+name = "police_chase"
+title = "Police chase"
+from = "derived"
+period = true
+before = 3
+after = 4
+within = 3
+say = [
+  '(?:police|cop|cops|car|long|high[- ]speed|crazy|epic) chase[sd]?', 'chase[sd]?', 'pursuits?',
+  '(?:being |getting |got |was |were )?chased by (?:the |some )?(?:cops|police)',
+  '(?:the )?(?:cops|police) (?:were |was |are |is )?(?:chasing|after|on|behind|following)(?: me)?',
+  '(?:being|getting) chased', '(?:running|run|driving|fleeing) (?:away )?from (?:the )?(?:cops|police)', 'on the run',
+]
+
+[[events]]
+name = "escaped_police"
+title = "Escaped the police"
+from = "derived"
+before = 10
+after = 4
+within = 1
+say = [
+  '(?:los(?:e|es|t|ing)|escap(?:e|es|ed|ing)|evad(?:e|es|ed|ing)|shook|shak(?:e|es|ing)|outr[au]n(?:ning)?|outsmart(?:ed)?|ditch(?:ed|es|ing)?|dodg(?:ed|es|ing)) (?:off )?(?:from )?(?:the |all the |all |those |some |my )?(?:cops?|police(?:men|man)?|feds?|heat|law|pursuers|helicopter)(?: off)?',
+  'sh(?:ook|ake|aking) (?:the )?(?:cops|police) off',
+  '(?:got|get|gets|getting|gotten) away(?: from (?:the )?(?:cops|police|heat|law))?',
+  '(?:los(?:e|es|t|ing)|escap(?:e|es|ed|ing)|evad(?:e|es|ed|ing)) them', 'escap(?:e|es|ed|ing)',
+  '(?:clean )?getaway', 'gave (?:the )?(?:cops|police|them) the slip',
+]
+
+[[events]]
+name = "crash"
+title = "Crash"
+from = "video"
+before = 8
+after = 3
+within = 3
+means = "a vehicle hits another vehicle, a wall, a pole or another solid thing hard enough to stop it, throw it off course or damage it"
+say = [
+  'crash(?:ed|es|ing)?(?: (?:in|into|in to|against|with) (?:a |an |the |another |some |my )?(?:\w+ )?(?:car|cars|tree|wall|truck|pole|post|building|bus|barrier|fence|gate|van|traffic|rock|sign|bike|boat|house|lamp ?post|street ?(?:light|lamp)))?',
+  '(?:hit|hits|hitting|slam(?:med|s|ming)?|smash(?:ed|es|ing)?|ram(?:med|s|ming)?|bump(?:ed|s)?|plow(?:ed|s)?) (?:(?:in|into|in to|with|against) )?(?:a |an |the |another |some |my )?(?:\w+ )?(?:car|cars|tree|wall|truck|pole|post|building|bus|barrier|fence|gate|van|traffic|rock|sign|bike|boat|house|lamp ?post|street ?(?:light|lamp)|something)',
+  '(?:ran|run|runs|running|drove|drive|drives|driving|went) (?:(?:a|an|the|my) (?:\w+ ){1,3})?(?:into|in to|against) (?:a |an |the |another |some |my )?(?:\w+ )?(?:car|cars|tree|wall|truck|pole|post|building|bus|barrier|fence|gate|van|traffic|rock|sign|bike|boat|house|lamp ?post|street ?(?:light|lamp)|something)',
+  'collid(?:ed|es|ing)(?: (?:with|into|in to|against) (?:a |an |the |another |some |my )?(?:\w+ )?(?:car|cars|tree|wall|truck|pole|post|building|bus|barrier|fence|gate|van|traffic|rock|sign|bike|boat|house|lamp ?post|street ?(?:light|lamp)|something))?',
+  'wreck(?:ed|s|ing)?(?: (?:the|my|a) (?:car|truck|bike|vehicle))?', '(?:car |traffic )?(?:accident|collision)s?', 'total(?:l)?ed(?: (?:the|my|a) car)?',
+]
+
+[[events]]
+name = "car_flip"
+title = "Vehicle flipped over"
+from = "video"
+before = 7
+after = 4
+within = 3
+means = "a vehicle rolls over or lands on its roof or side"
+say = [
+  '(?:(?:car|truck|bike|vehicle|van|boat) )?flip(?:s|ped|ping)?(?: (?:over|my car|the car|a car|my truck|the truck))?',
+  '(?:(?:car|truck|vehicle|van) )?roll(?:s|ed|ing)?[- ]?over', 'roll(?:s|ed|ing)? (?:the|my|a) (?:car|truck|van)',
+  'upside[- ]down', 'overturn(?:s|ed|ing)?', 'barrel roll(?:s|ed)?', '(?:on|onto) (?:its|the) roof', 'cartwheel(?:s|ed)?',
+]
+
+[[events]]
+name = "explosion"
+title = "Explosion"
+from = "video"
+before = 6
+after = 4
+within = 3
+means = "something explodes with a visible fireball or blast"
+say = [
+  '(?:(?:big|huge|massive|car|giant) )?explo(?:sions?|d(?:e|es|ed|ing))', '(?:blew|blow(?:s|ing|n)?) (?:it |them |him |her |everything |the \w+ |my \w+ |a \w+ )?up',
+  'detonat(?:e|es|ed|ing|ion)', 'fireball', 'kaboom', 'boom',
+]
+
+[[events]]
+name = "water_landing"
+title = "Landed in water"
+from = "video"
+before = 7
+after = 4
+within = 3
+means = "a vehicle or the player falls, drives or jumps into water"
+say = [
+  '(?:land(?:s|ed|ing)?|drove|drive|driving|fell|fall|falls|falling|crash(?:ed|es|ing)?|end(?:s|ed|ing)? up|went|go|plung(?:ed|es|ing)|jump(?:s|ed|ing)?|dropp?(?:ed|s)?|flew|div(?:ed|es|ing)|dove|sank|sunk) (?:(?:the|my|a|car|truck|van|bike|boat|off|bridge|pier|it|straight|right|down) ){0,6}?(?:in|into|in to|onto) (?:the |a |some )?(?:water|sea|ocean|river|lake|pool|canal|swamp|bay)',
+  '(?:big |huge )?splash(?:es|ed|down)?', '(?:car|truck|bike) in (?:the )?(?:water|sea|ocean|river|lake|pool|canal|swamp|bay)', 'water landing',
+]
+
+[[events]]
+name = "shootout"
+title = "Shootout"
+from = "video"
+period = true
+before = 4
+after = 4
+within = 3
+means = "guns are fired by or at the player, more than a single shot"
+say = [
+  'shoot(?:ing)?[- ]?outs?', '(?:gun|fire)[- ]?(?:fight|battle)s?', 'gunfire',
+  '(?:shoot|shoots|shot|shooting|fired|firing|open(?:ed)? fire)(?: (?:at|on|with|up))?(?: (?:the |a |some |my way (?:past|through) )?(?:cops?|police|gang\w*|guys?|enem\w+|people|someone|dealers?|bikers?))?',
+]
