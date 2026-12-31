@@ -105,7 +105,7 @@ def test_ollama_gets_pictures_around_the_bang(server, clip, profile):
             },
         )
     )
-    look = Eyes(Ollama(s.url, "qwen3-vl:4b"), profile).look_closely(clip)
+    look = Eyes(Ollama(s.url, "qwen3.5:4b"), profile).look_closely(clip)
     body = s.asked[0]["body"]
     images = body["messages"][0]["images"]
     assert s.asked[0]["path"] == "/api/chat" and body["stream"] is False and body["format"]["type"] == "object"
@@ -130,7 +130,7 @@ def test_json_with_words_around_it(server, clip, profile):
     for place in ("content", "thinking"):
         message = {"role": "assistant", "content": "", place: said}
         s = server(lambda path, body, message=message: (200, {"message": message, "done": True}))
-        assert Eyes(Ollama(s.url, "qwen3-vl:4b"), profile).look_closely(clip).events
+        assert Eyes(Ollama(s.url, "qwen3.5:4b"), profile).look_closely(clip).events
 
 
 def test_a_refused_clip_is_not_asked_again(server, db, profile, recording):
@@ -177,8 +177,8 @@ def test_descriptions_get_the_recordings_own_times(server, clip, profile):
 def test_choosing_a_model(server, settings):
     assert choose(settings(VIDEO_MODEL="none", GEMINI_API_KEY="k")) is None
     assert choose(settings(VIDEO_MODEL="auto", GEMINI_API_KEY="k")).name == "gemini-3.5-flash-lite"
-    s = server(lambda path, body: (200, {"models": [{"name": "qwen3-vl:4b"}]}))
-    assert choose(settings(VIDEO_MODEL="auto", GEMINI_API_KEY="", OLLAMA_URL=s.url)).name == "qwen3-vl:4b"
+    s = server(lambda path, body: (200, {"models": [{"name": "qwen3.5:4b"}]}))
+    assert choose(settings(VIDEO_MODEL="auto", GEMINI_API_KEY="", OLLAMA_URL=s.url)).name == "qwen3.5:4b"
     assert choose(settings(OLLAMA_MODEL="other", OLLAMA_URL=s.url, GEMINI_API_KEY="")) is None
     with pytest.raises(VisionError, match="ollama pull other"):
         choose(settings(VIDEO_MODEL="ollama", OLLAMA_MODEL="other", OLLAMA_URL=s.url))

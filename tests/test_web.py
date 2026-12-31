@@ -2,8 +2,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 from gameplay_search import db as database
-from gameplay_search import picker
+from gameplay_search import local_model, picker
 from gameplay_search.indexer import Indexer
+from gameplay_search.vision import VisionError
 from gameplay_search.web import create
 
 OURS = {"X-Gsearch": "1"}
@@ -135,6 +136,55 @@ def test_a_folder_and_an_empty_box(db, recording, settings, tmp_path):
     state = _wait(client)
     assert len(state["recordings"]) == 1
     assert "broken.mp4" in state["error"] and "worse.webm" in state["error"] and "._a" not in state["error"]
+
+
+def test_setting_up_the_video_model_and_watching_again(db, recording, settings, server, monkeypatch):
+    """One button gets the model, another lets it look at what was read without it. No restart in between."""
+    import json
+
+    there, looks = (
+        [],
+        json.dumps({"scenes": [{"start": 0, "end": 30, "text": "A white boat on blue water"}], "moments": []}),
+    )
+    nothing = json.dumps({"what_happens": "Nothing much", "events": []})
+    s = server(
+        lambda path, body: (
+            (200, {"models": [{"name": "small:4b"}] if there else []})
+            if path == "/api/tags"
+            else (
+                200,
+                {"message": {"content": looks if "scenes" in body["format"]["properties"] else nothing}},
+            )
+        )
+    )
+    settings(VIDEO_MODEL="auto", OLLAMA_URL=s.url, OLLAMA_MODEL="small:4b")
+    client = TestClient(create())
+    client.post("/api/add", json={"path": str(recording)}, headers=OURS)
+    (r,) = _wait(client)["recordings"]
+    state = client.get("/api/state").json()
+    assert state["model"] is None and state["free_model"] == "small:4b" and not r["unwatched"]
+    assert client.post(f"/api/recordings/{r['id']}/watch", headers=OURS).status_code == 400
+    assert client.post("/api/search", json={"sentence": "white boat"}, headers=OURS).json()["checked"] is False
+    assert client.post("/api/model").status_code == 403
+
+    monkeypatch.setattr(local_model, "prepare", lambda say: (say("Downloading"), there.append(1)))
+    client.post("/api/model", headers=OURS)
+    state = _wait(client)
+    assert state["model"] == "small:4b" and state["error"] == "" and state["recordings"][0]["unwatched"]
+    client.post(f"/api/recordings/{r['id']}/watch", headers=OURS)
+    state = _wait(client)
+    assert state["error"] == "" and not state["recordings"][0]["unwatched"] and len(state["recordings"]) == 1
+    answer = client.post("/api/search", json={"sentence": "white boat"}, headers=OURS).json()
+    assert answer["checked"] and answer["results"][0]["steps"][0]["title"] == "Scene"
+
+
+def test_a_setup_that_fails_is_explained_on_the_page(page, settings, monkeypatch):
+    def fails(say):
+        raise VisionError("This Ollama is too old")
+
+    monkeypatch.setattr(local_model, "prepare", fails)
+    page.post("/api/model", headers=OURS)
+    assert "too old" in _wait(page)["error"]
 
 
 def test_removing_a_recording_keeps_the_file(page, db, recording):

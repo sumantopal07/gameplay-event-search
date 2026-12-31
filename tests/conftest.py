@@ -99,7 +99,7 @@ class Server:
                 self.reply(*answer(self.path, body))
 
             def reply(self, code, data):
-                raw = json.dumps(data).encode()
+                raw = (data if isinstance(data, str) else json.dumps(data)).encode()
                 self.send_response(code)
                 self.send_header("Content-Type", "application/json")
                 self.send_header("Content-Length", str(len(raw)))

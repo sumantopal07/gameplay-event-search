@@ -136,7 +136,8 @@ def test_nothing_is_invented(db, search):
     assert not answer.results and 'There is no "busted"' in answer.message
     assert "guitar" in search.find("passed the mission").message
     assert "not find anything to look for" in search.find("the the").message
-    assert "no descriptions yet" in search.find("driving along the beach").message
+    answer = search.find("driving along the beach")
+    assert "was not checked" in answer.message and not answer.checked
 
 
 def test_unsure_events_are_only_possible(db, search):
@@ -202,3 +203,37 @@ def test_many_candidates_stay_fast():
     started = time.monotonic()
     assert chains([first, second, first], [Link(), Link()], {})
     assert time.monotonic() - started < 3
+
+
+def _words(db, recording: int, kind: str, words: str):
+    from gameplay_search.embed import embedder
+
+    db.execute(
+        "insert into scenes (recording_id, part, kind, starts, ends, words, vec, embedder) "
+        "values (%s, 0, %s, 10, 40, %s, %s, %s)",
+        [recording, kind, words, database.vector(embedder().embed([words])[0]), embedder().name],
+    )
+
+
+def test_no_match_is_never_said_about_pictures_that_nobody_saw(db, search):
+    """Speech was written down, but no video model has looked: that is not the same as "there is no white boat"."""
+    add(db, "one", [("crash", 100)])
+    (one,) = [r["id"] for r in db.execute("select id from recordings").fetchall()]
+    _words(db, one, "speech", "the briefcase is under the bridge")
+    answer = search.find("white boat")
+    assert not answer.checked and "was not checked" in answer.message and "No match" not in answer.message
+    both = search.find("crashed near a white boat")  # the part that can be checked is still answered
+    assert both.results
+    spoken = search.find("briefcase under the bridge")
+    assert spoken.results and "not in the picture" in " ".join(spoken.notes)
+
+
+def test_it_says_which_recordings_were_not_looked_at(db, search):
+    add(db, "seen", [("crash", 100)])
+    add(db, "unseen", [("crash", 100)])
+    seen = db.execute("select id from recordings where title = 'seen'").fetchone()["id"]
+    _words(db, seen, "scene", "A white boat drives over the sea")
+    answer = search.find("white boat")
+    assert found(answer) == [("seen", 10, 10)] and "yet: unseen" in " ".join(answer.notes)
+    gone = search.find("a purple elephant")
+    assert gone.checked and "No match" in gone.message and "yet: unseen" in " ".join(gone.notes)
