@@ -114,3 +114,36 @@ def test_two_wanted_levels_in_a_row(profile):
     events = find(profile, ("1 white", 10, 25), ("1 red", 25, 40), ("2 white", 40, 55), ("2 red", 55, 60))
     assert [t for n, t in names(events) if n == "wanted_start"] == [10, 40]
     assert [t for n, t in names(events) if n == "escaped_police"] == [25, 55]
+
+
+def test_a_very_short_blink_is_still_one_wanted_level(profile):
+    """While the police search, a star can be lit for only two looks out of four. That went on for 17 seconds."""
+    blink = [("1 grey", 40 + 0.8 * k, 40.2 + 0.8 * k) for k in range(30)]
+    seen = [Run("stars", v, a, b, 2) for v, a, b in blink] + [
+        Run("stars", "0", b + 0.2, b + 0.4, 2) for _, _, b in blink
+    ]
+    seen += [Run("stars", "0", 0, 19.8, 20), Run("stars", "1 grey", 20, 39.8, 100), Run("stars", "1 red", 64, 80, 80)]
+    seen += [Run("stars", "0", 80.2, 200, 120)]
+    events = find_events(sorted(seen, key=lambda r: r.start), [], profile.rules)
+    assert names(events) == [("wanted_start", 20), ("escaped_police", 64), ("wanted_end", 64)]
+    assert all(e.sure for e in events)
+
+
+def test_two_short_misreadings_close_together_are_nothing(profile):
+    seen = [Run("stars", "0", 0, 9.8, 10), Run("stars", "2 white", 10, 10.2, 2), Run("stars", "0", 10.4, 11, 4)]
+    seen += [Run("stars", "2 white", 11.2, 11.4, 2), Run("stars", "0", 11.6, 90, 80)]
+    assert find_events(seen, [], profile.rules) == []
+
+
+def test_a_hot_area_alone_is_no_event(profile):
+    assert find(profile, ("1 red", 55, 260)) == []
+
+
+def test_nobody_escapes_when_nobody_was_looking(profile):
+    """Only the outline was lit: a crime was reported, and the police never knew by whom."""
+    events = find(profile, ("1 hollow", 10, 70))
+    assert ("crime_reported", 10) in names(events) and "escaped_police" not in dict(names(events))
+    events = find(profile, ("1 white", 10, 10.4), ("1 hollow", 10.6, 70))  # a bright background at first
+    assert ("crime_reported", 10) in names(events) and "escaped_police" not in dict(names(events))
+    events = find(profile, ("1 hollow", 10, 20), ("1 white", 20, 40), ("1 red", 40, 50))
+    assert "escaped_police" in dict(names(events))

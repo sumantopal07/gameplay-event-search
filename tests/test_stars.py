@@ -37,6 +37,28 @@ def test_hollow_star(reader, painter, background):
     assert (seen.count, seen.colour) == (1, "hollow")
 
 
+@pytest.mark.parametrize("count", [1, 2, 3])
+@pytest.mark.parametrize(
+    "background", [(8, 8, 8), (40, 60, 40), (90, 90, 90), (150, 170, 160), (210, 220, 225), (70, 40, 60)]
+)
+def test_a_red_outline_means_the_same_as_a_red_star(reader, painter, background, count):
+    """The police are gone and the area is still hot. It is not a newly reported crime."""
+    frame = np.full((720, 1280, 3), background, np.uint8)
+    painter.stars(frame, count, "outline", 0.0)
+    seen = reader.read(crop(frame))
+    assert (seen.count, seen.colour) == (count, "red")
+
+
+def test_a_dark_star_in_front_of_something_red_is_not_red(reader, painter):
+    """A blinking star shows what is behind it, for example the red clock in a shop."""
+    for red in (60, 90, 120):
+        frame = np.full((720, 1280, 3), (30, 40, 45), np.uint8)
+        frame[:60, 1236:1262] = (25, 25, red)
+        frame[:60, 1236:1246] = (40, 60, 70)
+        painter.stars(frame, 1, "off", 0.0)
+        assert reader.read(crop(frame)).colour != "red"
+
+
 def test_unlit_stars_are_not_counted(reader, painter):
     for background in (60, 150, 250):
         frame = np.full((720, 1280, 3), background, np.uint8)

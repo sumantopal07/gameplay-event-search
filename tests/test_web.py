@@ -119,3 +119,82 @@ def test_a_result_is_checked_by_the_video_model(db, profile, recording, settings
     }
     assert "crashed" in json.dumps(s.asked[0]["body"])
     assert db.execute("select stage, ok from model_calls").fetchall() == [{"stage": "check", "ok": True}]
+
+
+# ---- posts for YouTube ----
+
+from tests.test_youtube import google, person, ready  # noqa: E402, F401
+
+
+def _wait(client, key="work"):
+    import time
+
+    for _ in range(600):
+        state = client.get("/api/state").json()
+        if state[key] is None:
+            return state
+        time.sleep(0.1)
+    raise AssertionError("still busy")
+
+
+def test_from_search_to_post_to_youtube(google, page, monkeypatch):  # noqa: F811
+    from gameplay_search import youtube
+
+    a = page.post("/api/search", json={"sentence": "lost the cops"}, headers=OURS).json()["results"][0]
+    stretch = {"recording": a["recording"], "start": a["start"], "end": a["end"]}
+    assert page.post("/api/posts", json=stretch, headers=OURS).json() == {"started": True}
+    assert _wait(page)["error"] == ""
+    d = page.get("/api/posts").json()
+    (p,) = d["posts"]
+    assert d["channel"] is None and d["can_connect"] and p["state"] == "draft" and "session" not in p
+    assert page.get(f"/thumbnail/{p['recording_id']}/{p['thumbnail']}.jpg").content[:2] == b"\xff\xd8"
+
+    seen = {k: p[k] for k in ("title", "description", "tags", "thumbnail", "privacy")}
+    seen["title"] = "Gone in 5 seconds"
+    assert page.put(f"/api/posts/{p['id']}", json=seen, headers=OURS).json() == {"saved": True}
+    too_long = page.put(f"/api/posts/{p['id']}", json={**seen, "title": "x" * 120}, headers=OURS)
+    assert too_long.status_code == 400 and "characters" in too_long.json()["detail"]
+    early = page.post(f"/api/posts/{p['id']}/upload", json=seen, headers=OURS)
+    assert early.status_code == 400 and "Connect" in early.json()["detail"]
+
+    monkeypatch.setattr(youtube.connect, "__defaults__", (person(), print, 300))
+    assert page.post("/api/youtube/connect", json={"path": ""}, headers=OURS).json() == {"started": True}
+    assert _wait(page, "online")["online_error"] == ""
+    assert page.get("/api/posts").json()["channel"]["handle"] == "@tester"
+
+    seen |= {"privacy": "unlisted", "title": "Gone in 6 seconds"}  # changed on the page a moment before the click
+    page.post(f"/api/posts/{p['id']}/upload", json=seen, headers=OURS)
+    assert _wait(page, "online")["online_error"] == ""
+    (video,) = google.videos
+    assert video["about"]["snippet"]["title"] == "Gone in 6 seconds"
+    assert video["about"]["status"]["privacyStatus"] == "unlisted" and video["data"][4:8] == b"ftyp"
+    (p,) = page.get("/api/posts").json()["posts"]
+    assert p["state"] == "uploaded" and p["video_id"] == "vid0"
+    page.post(f"/api/posts/{p['id']}/upload", json=seen, headers=OURS)
+    _wait(page, "online")
+    assert len(google.videos) == 1
+    page.delete("/api/youtube", headers=OURS)
+    assert page.get("/api/posts").json()["channel"] is None
+
+
+def test_suggesting_and_dropping(page):
+    assert page.post("/api/posts/suggest", headers=OURS).json() == {"started": True}
+    assert _wait(page)["error"] == ""
+    (p,) = page.get("/api/posts").json()["posts"]
+    page.delete(f"/api/posts/{p['id']}", headers=OURS)
+    assert page.get("/api/posts").json()["posts"] == []
+    page.post("/api/posts/suggest", headers=OURS)
+    assert "nothing new" in _wait(page)["error"]
+
+
+def test_other_websites_cannot_post(page):
+    for method, where in (
+        ("POST", "/api/posts/suggest"),
+        ("POST", "/api/posts/1/upload"),
+        ("POST", "/api/youtube/connect"),
+        ("DELETE", "/api/youtube"),
+        ("PUT", "/api/posts/1"),
+    ):
+        assert page.request(method, where, json={}).status_code == 403, where
+    wrong = page.post("/api/posts", json={"recording": 1, "start": 5, "end": 9000}, headers=OURS)
+    assert wrong.status_code == 400 and "outside" in wrong.json()["detail"]
